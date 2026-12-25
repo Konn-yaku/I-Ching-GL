@@ -27,7 +27,7 @@ $manifestObject = [IO.File]::ReadAllText($manifest, [Text.Encoding]::UTF8) | Con
 if ($manifestObject.InternalName -ne "I-Ching-GL-Fix") {
     throw "Unexpected InternalName: $($manifestObject.InternalName)"
 }
-if ($manifestObject.AssemblyVersion -ne "0.1.0.0") {
+if ($manifestObject.AssemblyVersion -ne "0.1.1.0") {
     throw "Unexpected AssemblyVersion: $($manifestObject.AssemblyVersion)"
 }
 
@@ -47,6 +47,9 @@ Copy-Item -LiteralPath (Join-Path $root "LICENSE") -Destination (Join-Path $outp
 
 $version = $manifestObject.AssemblyVersion
 $zip = Join-Path $distRoot "I-Ching-GL-Fix-$version.zip"
+Get-ChildItem -LiteralPath $distRoot -File -Filter "I-Ching-GL-Fix-*.zip" -ErrorAction SilentlyContinue | ForEach-Object {
+    Remove-Item -LiteralPath $_.FullName -Force
+}
 if (Test-Path -LiteralPath $zip) {
     Remove-Item -LiteralPath $zip -Force
 }

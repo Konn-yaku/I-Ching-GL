@@ -12,7 +12,11 @@ internal sealed class MovingCastService : IDisposable
 {
     private const string SendPacketCallSignature =
         "E8 ?? ?? ?? ?? 84 ?? 74 ?? 48 ?? ?? C7 87 ?? ?? ?? ?? ?? ?? ?? ??";
-    private const string NormalPositionSignature = "41 B8 ?? ?? ?? ?? F6 C2";
+    // Current CN client: the short instruction ("41 B8 ?? ?? ?? ?? F6 C2") has two matches
+    // and ScanText returns the wrong one. This function prologue is unique; its normal
+    // position opcode immediate is at +82 (0x1D2 on the tested client).
+    private const string NormalPositionSignature =
+        "48 89 5C 24 ?? 48 89 74 24 ?? 57 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 ?? ?? ?? ?? 48 8B F9 41 8B F0";
     private const string CombatPositionSignature =
         "48 89 5C 24 ?? 48 89 74 24 ?? 57 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 ?? ?? ?? ?? 48 8B F9 41 8B D8";
     private const string UseActionSignature = "E8 ?? ?? ?? ?? B0 01 EB B6 ?? ?? ?? ?? ?? ?? ?? ?? ??";
@@ -29,6 +33,7 @@ internal sealed class MovingCastService : IDisposable
     private bool flushPacketForwarded;
     private long flushStartedAt;
     private PendingAction? pendingAction;
+    private int suppressedInCast;
 
     private const int FlushMinWaitMs = 100;
     private const int FlushTimeoutMs = 500;
@@ -70,14 +75,20 @@ internal sealed class MovingCastService : IDisposable
         {
             nint normalAddress = sigScanner.ScanText(NormalPositionSignature);
             nint combatAddress = sigScanner.ScanText(CombatPositionSignature);
-            if (!SafeMemory.Read<uint>(normalAddress + 2, out normalPositionOpcode) ||
-                !SafeMemory.Read<uint>(combatAddress + 81, out combatPositionOpcode) ||
+            bool normalRead = SafeMemory.Read<uint>(normalAddress + 82, out normalPositionOpcode);
+            bool combatRead = SafeMemory.Read<uint>(combatAddress + 81, out combatPositionOpcode);
+            if (!normalRead ||
+                !combatRead ||
                 normalPositionOpcode == 0 ||
                 combatPositionOpcode == 0 ||
                 normalPositionOpcode > ushort.MaxValue ||
                 combatPositionOpcode > ushort.MaxValue)
             {
-                log.Error("[I-Ching-GL Fix] 未能确认当前客户端的移动包编号，移动读条将保持关闭。");
+                log.Error(
+                    "[I-Ching-GL Fix] 未能确认当前客户端的移动包编号，移动读条将保持关闭。" +
+                    $" normalAddr=0x{normalAddress:X}, normalRead={normalRead}, normalValue=0x{normalPositionOpcode:X};" +
+                    $" combatAddr=0x{combatAddress:X}, combatRead={combatRead}, combatValue=0x{combatPositionOpcode:X};" +
+                    $" moduleSize=0x{sigScanner.Module.ModuleMemorySize:X}.");
                 return;
             }
 
@@ -85,7 +96,9 @@ internal sealed class MovingCastService : IDisposable
                 SendPacketCallSignature,
                 SendPacketDetour);
             packetHook.Enable();
-            log.Information($"[I-Ching-GL Fix] 移动读条发送包 Hook 已安装：普通 {normalPositionOpcode} / 战斗 {combatPositionOpcode}。");
+            log.Information(
+                $"[I-Ching-GL Fix] 移动读条发送包 Hook 已安装：普通 {normalPositionOpcode} (0x{normalPositionOpcode:X}) / " +
+                $"战斗 {combatPositionOpcode} (0x{combatPositionOpcode:X})，moduleSize=0x{sigScanner.Module.ModuleMemorySize:X}。");
         }
         catch (Exception ex)
         {
@@ -171,6 +184,12 @@ internal sealed class MovingCastService : IDisposable
                     normalPositionOpcode,
                     combatPositionOpcode))
             {
+                if (suppressedInCast == 0)
+                {
+                    float remaining = player.TotalCastTime - player.CurrentCastTime;
+                    log.Information($"[I-Ching-GL Fix] 移动读条开始拦截位置包：opcode={opcode}，剩余读条={remaining:F3}s。");
+                }
+                suppressedInCast++;
                 dirtyPosition = true;
                 return true;
             }
@@ -251,6 +270,11 @@ internal sealed class MovingCastService : IDisposable
 
     private void CompleteFlush()
     {
+        if (suppressedInCast > 0)
+        {
+            log.Information($"[I-Ching-GL Fix] 移动读条已恢复位置包发送；本轮共拦截 {suppressedInCast} 个位置包。");
+            suppressedInCast = 0;
+        }
         flushPending = false;
         flushPacketForwarded = false;
         PendingAction? action = pendingAction;
@@ -279,6 +303,7 @@ internal sealed class MovingCastService : IDisposable
         flushPending = false;
         flushPacketForwarded = false;
         pendingAction = null;
+        suppressedInCast = 0;
     }
 
     private bool IsSuppressionWindowActive(IPlayerCharacter? player)

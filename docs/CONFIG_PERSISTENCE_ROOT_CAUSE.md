@@ -165,4 +165,4 @@ public sealed class UserSettings : IPluginConfiguration
 - `src/IChingGL.Fix/ConfigWindow.cs`：复选框/滑条修改后保存，并在关闭窗口时再保存；
 - 新配置保存到 `%APPDATA%\XIVLauncherCN\pluginConfigs\I-Ching-GL-Fix.json`。
 
-离线测试验证了 DTO 默认值、规范化与 JSON 往返；**尚未在真实游戏进程里验证 Dalamud 是否创建/读取该配置文件**，这属于用户游戏内验证事项。
+离线测试验证了 DTO 默认值、规范化与 JSON 往返。用户随后在 `0.1.0.0` 游戏内测试中确认设置在重新打开游戏后仍能保存；并实际出现 `%APPDATA%\XIVLauncherCN\pluginConfigs\I-Ching-GL-Fix.json`，其中 `$type` 为 `IChingGL.Fix.PluginConfiguration, I-Ching-GL-Fix`，写有 `Version: 1`、`ActionRangeEnabled: true`、`ActionRangeBonus: 2.0`、`MovingCastEnabled: true`、`MovingCastWindow: 0.99`。该持久化路径已由用户验证。

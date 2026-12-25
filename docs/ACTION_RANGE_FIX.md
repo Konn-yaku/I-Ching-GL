@@ -75,4 +75,4 @@ float bonus = configuredBonus > 3f ? 3f : configuredBonus;
 return originalRange + bonus;
 ```
 
-`src/IChingGL.Fix/ActionRangeService.cs` 通过原插件 `Configuration.ActionRange` 的签名安装 Hook，并保留 `CanTargetHostile`、`AffectsPosition` 与 `RowId` 跳过列表过滤。`tests/IChingGL.Fix.Core.Tests` 已验证 `+2` 返回 `+2`、超过 `+3` 封顶等分支。尚未进游戏验证。
+`src/IChingGL.Fix/ActionRangeService.cs` 通过原插件 `Configuration.ActionRange` 的签名安装 Hook，并保留 `CanTargetHostile`、`AffectsPosition` 与 `RowId` 跳过列表过滤。`tests/IChingGL.Fix.Core.Tests` 已验证 `+2` 返回 `+2`、超过 `+3` 封顶等分支。用户已在 `0.1.0.0` 游戏内测试中确认技能距离延长正常；`4` 封顶 `3` 的边界仍建议继续验证。

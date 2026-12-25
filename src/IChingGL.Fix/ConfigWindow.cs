@@ -18,8 +18,8 @@ internal sealed class ConfigWindow : Window
 
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(420f, 250f),
-            MaximumSize = new Vector2(620f, 420f),
+            MinimumSize = new Vector2(440f, 330f),
+            MaximumSize = new Vector2(680f, 520f),
         };
     }
 
@@ -45,8 +45,20 @@ internal sealed class ConfigWindow : Window
             store.Save(config);
         }
 
+        ImGui.SetNextItemWidth(140f);
+        float actionRangeInput = config.ActionRangeBonus;
+        if (ImGui.InputFloat("直接输入技能距离 (y)##ActionRangeBonusInput", ref actionRangeInput, 0.1f, 1f, "%.2f"))
+        {
+            config.ActionRangeBonus = actionRangeInput;
+        }
+
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            store.Save(config);
+        }
+
         ImGui.Indent();
-        ImGui.TextDisabled("0–3 按设置值生效；大于 3 时封顶为 +3。");
+        ImGui.TextDisabled("0–3 按设置值生效；大于 3 时封顶为 +3。输入后按 Enter 或点击别处提交。");
         ImGui.Unindent();
         ImGui.Separator();
 
@@ -60,6 +72,18 @@ internal sealed class ConfigWindow : Window
         float movingCastWindow = config.MovingCastWindow;
         ImGui.SliderFloat("读条剩余时间窗口 (秒)", ref movingCastWindow, 0.05f, 3f, "%.2f");
         config.MovingCastWindow = movingCastWindow;
+
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            store.Save(config);
+        }
+
+        ImGui.SetNextItemWidth(140f);
+        float movingCastWindowInput = config.MovingCastWindow;
+        if (ImGui.InputFloat("直接输入窗口 (秒)##MovingCastWindowInput", ref movingCastWindowInput, 0.05f, 0.25f, "%.2f"))
+        {
+            config.MovingCastWindow = movingCastWindowInput;
+        }
 
         if (ImGui.IsItemDeactivatedAfterEdit())
         {
