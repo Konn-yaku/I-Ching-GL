@@ -37,7 +37,7 @@ dotnet tools/RuntimeRecovery/bin/Release/net10.0-windows/RuntimeRecovery.dll `
 - `before.mem` / `after.mem`：模块初始化前后的映射镜像快照；
 - `recovery-report.txt`：初始化结果、变化字节数、变化区间等；
 - `bodies/*.il`：目标方法的恢复后 IL 字节（探针）；
-- `config-getter-probe.txt`、`config-bool-helper-probe.txt`、`config-string-helper-probe.txt`、`netre-helper-probe.txt`、`string-helpers.tsv` 等：运行时探针结果。
+- `config-getter-probe.txt`、`config-bool-helper-probe.txt`、`config-string-helper-probe.txt`、`config-string-fields.txt`、`netre-helper-probe.txt`、`string-helpers.tsv` 等：运行时探针结果；其中 `config-string-fields.txt` 包含插件 `Configuration` 中保存的原生 Hook 签名等字符串字段。
 
 在本机 0.1.6.6 副本上，工具报告模块初始化成功并写回 5,203,066 字节变化，生成 DLL 的 SHA-256 为 `130D1F94CC6EBE99F026DC568686F713B32CB35ADDEB1EA1047D876C71DF2BD4`。不同运行时/依赖版本可能产生不同结果。
 

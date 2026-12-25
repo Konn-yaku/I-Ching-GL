@@ -24,17 +24,29 @@ return Original(a1) + SirenActionRangeValue;
 
 这段等价逻辑还省略了原方法的过滤条件；重点在于额外距离不是始终采用用户值。
 
-### 修复路线
+### 已确定的修复方案
+
+按 2026-12-25 的修正决定，改为“超过 3 才封顶，其余使用用户配置值”：
+
+```csharp
+if (SirenActionRangeValue > 3f)
+    return Original(a1) + 3f;
+return Original(a1) + SirenActionRangeValue;
+```
+
+在恢复后的 IL 中，与 `>= 3f` 等价（边界值 `3f` 两个分支结果相同），具体 IL 修改与验证结果见 [ACTION_RANGE_FIX.md](ACTION_RANGE_FIX.md)。
+
+### 原有修复路线（已由上面方案取代）
 
 1. 保留原有的筛选路径：技能表查找、`CanTargetHostile`、`AffectsPosition`、`SkipRowIds`（实测为 `34675, 3573, 2262, 29513`）等。
-2. 删除 `>= 2f` 的固定 3 分支，统一为：
+2. ~~删除 `>= 2f` 的固定 3 分支，统一为 `Original + 配置值`。~~ 该方案已被“超过 3 才封顶”的最终方案取代：
 
    ```csharp
    float original = Hook.Original(actionId);
    return original + configuration.SirenActionRangeValue;
    ```
 
-   原方法需要保留的过滤条件仍在前面继续生效；不满足条件的路径必须 `return Original(a1)`，不能再有第二个“固定 3”的返回路径。
+   原方法需要保留的过滤条件仍在前面继续生效；不满足条件的路径必须 `return Original(a1)`。最终实现保留 `>3f` 时的 `+3f` 上限，不再保留 `>=2f` 就强制变成 3 的旧行为。
 3. 在写入配置或 UI 控件处做范围校验（例如 0–3，步长 0.5），但**不要暗中把 2 改成 3**。界面上直接显示“当前额外距离 = 配置值”。
 4. 回归测试：对 0 / 1 / 1.5 / 2 / 2.5 / 3 分别比较 `Original(id)` 与 Detour 返回值，确认当 `n` 设置时差值就是 `n`；同时回归非敌对技能、地面技能、跳过 RowId 和失败回退路径。
 5. 若改成最小干净插件，不要直接照搬 MusicYYin 的 `GetActionRange`：公开移植版使用的是 `action.TargetArea` 判定，而恢复出的原二进制里有 `CanTargetHostile`、`AffectsPosition`、跳过列表。需要保留原版筛选规则，再只修额外距离的计算。

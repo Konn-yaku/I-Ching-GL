@@ -328,6 +328,26 @@ internal static class Program
 
         Console.WriteLine("Configuration float getter probe:");
         var lines = new List<string> { "Float property probes:" };
+        var signatureLines = new List<string> { "Configuration string fields:" };
+        foreach (FieldInfo field in configType
+                     .GetFields(BindingFlags.Public | BindingFlags.Instance)
+                     .Where(f => f.FieldType == typeof(string)))
+        {
+            try
+            {
+                signatureLines.Add("  " + field.Name + " = " + field.GetValue(config));
+            }
+            catch (Exception ex)
+            {
+                signatureLines.Add("  " + field.Name + " = <error: " + ex.Message + ">");
+            }
+        }
+        File.WriteAllLines(Path.Combine(output, "config-string-fields.txt"), signatureLines);
+        Console.WriteLine("Configuration string fields:");
+        foreach (string line in signatureLines.Skip(1))
+        {
+            Console.WriteLine(line);
+        }
         foreach (int token in new[] { 0x06000FCB, 0x06001010 })
         {
             try
