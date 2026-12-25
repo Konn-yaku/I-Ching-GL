@@ -6,7 +6,7 @@
   "compilationOptions": {},
   "targets": {
     ".NETCoreApp,Version=v10.0": {
-      "I-Ching-GL-Fix/0.1.1.0": {
+      "I-Ching-GL-Fix/0.1.2.0": {
         "runtime": {
           "I-Ching-GL-Fix.dll": {}
         }
@@ -14,7 +14,7 @@
     }
   },
   "libraries": {
-    "I-Ching-GL-Fix/0.1.1.0": {
+    "I-Ching-GL-Fix/0.1.2.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

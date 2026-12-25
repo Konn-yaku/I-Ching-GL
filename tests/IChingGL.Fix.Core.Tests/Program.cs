@@ -41,6 +41,11 @@ Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 3.1f, 0.8f, 100, 100, 200
 Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0.8f, 999, 100, 200), "other opcode passes through");
 Check(!MovingCastPolicy.ShouldSuppress(true, true, float.NaN, 2.5f, 0.8f, 100, 100, 200), "NaN cast times do not suppress");
 Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0f, 100, 100, 200), "zero window does not suppress");
+Check(MovingCastPolicy.ShouldHoldAction(true, true, false), "hold next action during dirty suppression window");
+Check(MovingCastPolicy.ShouldHoldAction(true, false, true), "hold next action while flushing");
+Check(MovingCastPolicy.ShouldHoldAction(true, true, true), "hold next action for whole dirty flush cycle");
+Check(!MovingCastPolicy.ShouldHoldAction(true, false, false), "do not delay actions when no position was suppressed");
+Check(!MovingCastPolicy.ShouldHoldAction(false, true, true), "disabled moving cast never holds actions");
 
 var settings = new PluginDto();
 Check(settings.Version == UserSettingsData.CurrentVersion, "default DTO version");

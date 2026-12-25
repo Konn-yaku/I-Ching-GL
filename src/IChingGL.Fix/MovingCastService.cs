@@ -233,7 +233,7 @@ internal sealed class MovingCastService : IDisposable
             BeginFlush();
         }
 
-        if (config.MovingCastEnabled && flushPending)
+        if (MovingCastPolicy.ShouldHoldAction(config.MovingCastEnabled, dirtyPosition, flushPending))
         {
             if (pendingAction is null)
             {
@@ -245,6 +245,9 @@ internal sealed class MovingCastService : IDisposable
                     extraParam,
                     queueState,
                     comboRouteId);
+                log.Information(
+                    $"[I-Ching-GL Fix] 移动读条位置同步前暂存动作请求：actionId={actionId}，" +
+                    $"actionType={actionType}，dirtyPosition={dirtyPosition}，flushPending={flushPending}。");
             }
             return false;
         }
@@ -283,6 +286,7 @@ internal sealed class MovingCastService : IDisposable
         {
             unsafe
             {
+                log.Information($"[I-Ching-GL Fix] 位置包已恢复，重放暂存的动作请求：actionId={pending.ActionId}。");
                 bool areaTargeted = false;
                 useActionHook.Original(
                     (ActionManager*)pending.ActionManager,

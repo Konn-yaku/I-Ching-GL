@@ -2,7 +2,7 @@
   "Author": "Konn-yaku",
   "Name": "I-Ching-GL Fix",
   "InternalName": "I-Ching-GL-Fix",
-  "AssemblyVersion": "0.1.1.0",
+  "AssemblyVersion": "0.1.2.0",
   "Description": "I-Ching-GL 最小重写：修正技能距离额外值，重写移动读条为自动启停，并使用独立版本化配置保存设置。这是实验性构建，不是原插件完整重实现。",
   "ApplicableVersion": "any",
   "RepoUrl": "https://github.com/Konn-yaku/I-Ching-GL",

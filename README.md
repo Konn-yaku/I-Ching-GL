@@ -8,7 +8,7 @@
 > - 它**不是**原 I-Ching-GL 的完整重实现，也不是原作者的官方修复版。原插件的其余功能（其他战斗/移动辅助、钓鱼动画、雷达透视、包体管理等）都没有包含在新插件里，也不会因为安装新插件而恢复。
 > - 只保留这两个模块是因为需求从一开始就限定为这两项，而且原插件的完整源码不可得、原 DLL 受 Agile.NET / CliSecure 保护；把全部平坦化反编译结果重新做成可编译工程成本高且不稳妥。
 > - 新插件是依据逆向分析、恢复后的方法语义和公开 MIT 移植代码重新编写的干净实现；它不链接、不加载、也不包含原插件受保护的二进制代码。
-> - 目前提供的是**实验候选包**。用户已对 `0.1.0.0` 做过一次游戏内验证：技能距离正常，设置可跨重启保存；移动读条因读错 normal opcode 而未安装。`0.1.1.0` 修复了本次日志确认的问题，但仍等待用户复测。游戏内验证由使用者本人进行。
+> - 目前提供的是**实验候选包**。用户已验证 `0.1.0.0` 的技能距离与持久化，以及 `0.1.1.0` 的移动读条基本功能和数值直接输入；`0.1.1.0` 下黑魔法师连发炽炎时下一发仍可能被中断，`0.1.2.0` 针对该动作排队时机做了修复，但尚等待用户复测。游戏内验证由使用者本人进行。
 > - 仓库和分析工作没有修改、也不会修改已经安装的 I-Ching-GL 插件目录。
 
 ## 现在可以直接拿到什么
@@ -18,13 +18,13 @@
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.dll](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.dll)
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.json](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.json)
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.deps.json](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.deps.json)
-- [dist/I-Ching-GL-Fix-0.1.1.0.zip](dist/I-Ching-GL-Fix-0.1.1.0.zip)（整包）
+- [dist/I-Ching-GL-Fix-0.1.2.0.zip](dist/I-Ching-GL-Fix-0.1.2.0.zip)（整包）
 
 插件身份：
 
 - 显示名称：`I-Ching-GL Fix`
 - `InternalName`：`I-Ching-GL-Fix`
-- 版本：`0.1.1.0`（`0.1.0.0` 是首次用户测试的旧构建，不再作为当前包）
+- 版本：`0.1.2.0`（`0.1.0.0`、`0.1.1.0` 是历史测试构建，不再作为当前包）
 - 目标 API Level：15（.NET 10 / x64）
 
 **安装前必须由你本人确认：**先在 Dalamud 中禁用原 I-Ching-GL，再把本包复制到单独的本地插件目录；两个插件不能同时启用，否则会重复安装同一个原生 Hook。不要用本包覆盖已安装的原版 DLL。详细步骤见下文及包内 `README.txt`。
@@ -56,6 +56,7 @@
   - `0.1.0.0` 首次测试时沿用公开移植的短签名扫描 normal opcode；当前客户端该短签名有两个匹配，`ScanText` 返回错误的一个，导致移动读条初始化时直接关闭。`0.1.1.0` 改为唯一的 normal 函数入口长签名，并从 `+82` 读取 opcode；combat 使用唯一长签名从 `+81` 读取。详见[移动读条签名修复记录](docs/MOVING_CAST_SIGNATURE_FIX.md)。
   - 本地读条剩余时间进入窗口时，暂不发送位置包；检测到旧读条结束（包括直接进入下一发读条的情况）后恢复位置包发送。
   - 通过 `UseAction` Hook 短暂排队下一发动作请求，等待至少一个恢复后的位置包发出并经过 100ms 最小同步窗口（最长 500ms 超时），再放行；没有发生位移吞包时不增加延迟。
+  - `0.1.1.0` 只在 `flushPending` 后扣动作，导致连发炽炎时下一发在旧读条结束前就被游戏接受；`0.1.2.0` 改为从第一个位置包被吞掉（`dirtyPosition`）起就暂存动作请求，直到位置恢复与同步窗口结束。详见[连发动作排队时机修复](docs/MOVING_CAST_ACTION_QUEUE_FIX.md)。
 - **独立版本化设置**
   - 新增 `UserSettingsData` / `PluginConfiguration` DTO，实现 `IPluginConfiguration`。
   - 只保存 `Version`、`ActionRangeEnabled`、`ActionRangeBonus`、`MovingCastEnabled`、`MovingCastWindow`。
@@ -74,7 +75,7 @@
 已完成（离线）：
 
 - `dotnet build -c Release` 0 警告 0 错误。
-- 纯逻辑测试全部通过（37 项）：技能距离公式（含 `+2` 不再变 `+3`）、配置序列化与校验、移动读条窗口判定。
+- 纯逻辑测试全部通过（42 项）：技能距离公式（含 `+2` 不再变 `+3`）、配置序列化与校验、移动读条窗口判定与动作保持条件。
 - ILSpy 完整项目反编译编译产物，无无效 IL。
 - 清单 JSON 与 DLL 版本/InternalName 一致性检查由打包脚本执行。
 
@@ -84,10 +85,16 @@
 - 设置在重新打开游戏后可以持续保存（用户确认）。
 - 移动读条完全不生效。用户提供的 Dalamud 日志显示：`未能确认当前客户端的移动包编号，移动读条将保持关闭。` 日志定位和修复见[移动读条签名修复记录](docs/MOVING_CAST_SIGNATURE_FIX.md)。
 
+**用户后续游戏内验证（0.1.1.0）：**
+
+- 移动读条已修复并可以正常使用（用户确认）。
+- 拖动条和直接输入框都正常（用户确认）。
+- 黑魔法师连发炽炎时，下一发炽炎仍会偶发被中断。日志显示位置包已正常拦截/恢复，定位为动作请求暂存开始得太晚，详见[连发动作排队时机修复](docs/MOVING_CAST_ACTION_QUEUE_FIX.md)。
+
 **尚未验证、必须由你复测：**
 
-- `0.1.1.0` 尚未在游戏内加载；normal/combat opcode 的修复仅在当前客户端静态 EXE 上核对过，必须由你重新进游戏确认。
-- 修复后移动读条的实际拦截、位置恢复、`UseAction` 动作排队及其稳定性都尚未经过游戏内验证；仍可能产生拉回、动作延迟、技能丢失或断线风险。
+- `0.1.2.0` 尚未在游戏内加载；“拦截期间暂存动作请求并在位置恢复后重放”是否消除连发中断，必须由你重新进游戏确认。
+- 移动读条的位置同步、动作重放时机及其稳定性仍属实验性行为；可能产生动作延迟、技能丢失、拉回、断线等风险。
 
 ## 安装与使用
 
@@ -119,12 +126,12 @@
 │  ├─ IChingGL.Fix.Core/           # 纯逻辑与 DTO（可单元测试，不依赖 Dalamud）
 │  └─ IChingGL.Fix/                # 最小 Dalamud 插件（技能距离、移动读条、设置窗口）
 ├─ tests/
-│  └─ IChingGL.Fix.Core.Tests/     # 无第三方测试框架的离线检查（37 项）
+│  └─ IChingGL.Fix.Core.Tests/     # 无第三方测试框架的离线检查（42 项）
 ├─ scripts/
 │  └─ package.ps1                  # 构建、校验并生成 dist/、zip、SHA256SUMS
 ├─ dist/
 │  ├─ I-Ching-GL-Fix/              # 可安装候选：dll、插件 JSON、deps.json、README、许可证
-│  └─ I-Ching-GL-Fix-0.1.1.0.zip
+│  └─ I-Ching-GL-Fix-0.1.2.0.zip
 ├─ decompiled/
 │  ├─ README.md
 │  └─ SamplePlugin/Hook/
@@ -141,6 +148,7 @@
    ├─ ACTION_RANGE_FIX.md          # 技能距离阈值修复记录与 IL 验证
    ├─ CONFIG_PERSISTENCE_ROOT_CAUSE.md # 重启后设置丢失的根因与修复计划
    ├─ MOVING_CAST_SIGNATURE_FIX.md # 0.1.0.0 移动读条失败日志、签名与 opcode 修复
+   ├─ MOVING_CAST_ACTION_QUEUE_FIX.md # 0.1.1.0 连发炽炎中断的动作排队时机修复
    └─ REVERSE_ENGINEERING_PLAN.md  # 最初的可行性计划
 ```
 
@@ -161,7 +169,7 @@ dotnet build src/IChingGL.Fix/IChingGL.Fix.csproj -c Release
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 ```
 
-本次构建的插件版本为 `0.1.1.0`；其 `dist` 产物及校验值见 `dist/I-Ching-GL-Fix/SHA256SUMS.txt`。GitHub 仓库不包含原插件二进制；`decompiled/` 只是分析摘录。要复现反编译研究，请使用自己的合法插件副本和 `tools/RuntimeRecovery`。
+本次构建的插件版本为 `0.1.2.0`；其 `dist` 产物及校验值见 `dist/I-Ching-GL-Fix/SHA256SUMS.txt`。GitHub 仓库不包含原插件二进制；`decompiled/` 只是分析摘录。要复现反编译研究，请使用自己的合法插件副本和 `tools/RuntimeRecovery`。
 
 ## 第三方参考与许可证
 
@@ -171,4 +179,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 
 ## 状态
 
-2026-12-25：研究分析、运行时恢复、独立最小修复插件源码、离线测试与候选包均已完成。`0.1.0.0` 经用户首次游戏内测试确认技能距离和持久化正常，但移动读条因错误匹配 normal opcode 而关闭；`0.1.1.0` 已根据 Dalamud 日志修改签名、增加诊断并加入数值直接输入。**`0.1.1.0` 尚未进行游戏内验证，等待用户复测。**
+2026-12-25：`0.1.0.0` 经用户首次游戏内测试确认技能距离和持久化正常，但移动读条因错误匹配 normal opcode 而关闭；`0.1.1.0` 修复签名和直接输入后，用户确认移动读条与设置界面正常，但连发炽炎下一发仍会被中断；`0.1.2.0` 将动作请求暂存提前到第一个位置包被吞掉时并增加暂存/重放日志。**`0.1.2.0` 尚未进行游戏内验证，等待用户复测。**
