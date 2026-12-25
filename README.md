@@ -103,6 +103,8 @@
 
 ## 安装与使用
 
+本插件已收录到 [Konn-yaku/DalamudPlugins](https://github.com/Konn-yaku/DalamudPlugins) 自定义插件仓库：在 `/xlsettings` 的「实验性」→「自定义插件仓库」添加 `https://raw.githubusercontent.com/Konn-yaku/DalamudPlugins/main/pluginmaster.json`，保存后在 `/xlplugins` 搜索 **I-Ching-GL Fix** 即可安装。也可以直接使用上面的 GitHub Release 压缩包。无论哪种安装方式，都必须先禁用原 I-Ching-GL。
+
 先确保原 I-Ching-GL 处于禁用状态（不要删除原目录，也不要修改其 DLL）。然后将 `dist/I-Ching-GL-Fix` 目录复制到你的本地插件目录，重新加载/重启后启用 **I-Ching-GL Fix**。插件加载后：
 
 - 在游戏聊天框输入 `/iching-fix` 打开设置窗口；
