@@ -18,8 +18,8 @@ internal sealed class ConfigWindow : Window
 
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(440f, 330f),
-            MaximumSize = new Vector2(680f, 520f),
+            MinimumSize = new Vector2(460f, 455f),
+            MaximumSize = new Vector2(720f, 650f),
         };
     }
 
@@ -90,8 +90,38 @@ internal sealed class ConfigWindow : Window
             store.Save(config);
         }
 
+        float movingCastResumeGuard = config.MovingCastResumeGuard;
+        ImGui.SliderFloat("读条结束前恢复发包的安全值 (秒)", ref movingCastResumeGuard, 0f, 1f, "%.2f");
+        config.MovingCastResumeGuard = movingCastResumeGuard;
+
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            store.Save(config);
+        }
+
+        ImGui.SetNextItemWidth(140f);
+        float movingCastResumeGuardInput = config.MovingCastResumeGuard;
+        if (ImGui.InputFloat("直接输入安全值 (秒)##MovingCastResumeGuardInput", ref movingCastResumeGuardInput, 0.05f, 0.25f, "%.2f"))
+        {
+            config.MovingCastResumeGuard = movingCastResumeGuardInput;
+        }
+
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            store.Save(config);
+        }
+
         ImGui.Indent();
-        ImGui.TextWrapped("读条尾段移动时暂时不向服务器发送位置包；读条结束后恢复发送，并短暂排队动作请求。");
+        ImGui.TextWrapped("剩余读条进入窗口后暂停发送位置包；剩余时间到达安全值后恢复发包，不再拦截。");
+        ImGui.TextDisabled("例如窗口 1.00s、安全值 0.40s：只拦截 1.00s 到 0.40s 的区间。");
+        if (config.MovingCastResumeGuard >= config.MovingCastWindow)
+        {
+            ImGui.TextWrapped("当前安全值不小于窗口，实际拦截区间为空，移动读条不会拦截任何位置包。");
+        }
+        else
+        {
+            ImGui.TextDisabled($"实际拦截区间：({config.MovingCastResumeGuard:F2}s, {config.MovingCastWindow:F2}s]。");
+        }
         ImGui.Unindent();
         ImGui.Separator();
         ImGui.TextDisabled($"设置版本: {config.Version} / {UserSettingsData.CurrentVersion}");

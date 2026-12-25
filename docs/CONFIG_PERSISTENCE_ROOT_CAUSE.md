@@ -159,10 +159,10 @@ public sealed class UserSettings : IPluginConfiguration
 
 新插件使用独立 `InternalName`（`I-Ching-GL-Fix`），因此不复用旧 `ConfigurationToSave` 的 `$type` 配置文件，也不存在旧文件类型冲突。
 
-- `src/IChingGL.Fix.Core/UserSettingsData.cs`：版本化 DTO（当前 `Version = 1`），包含技能距离与移动读条设置及规范化逻辑；
+- `src/IChingGL.Fix.Core/UserSettingsData.cs`：版本化 DTO（当前 `Version = 2`），包含技能距离、移动读条窗口、可调 `MovingCastResumeGuard`（0.1.3.0 新增，默认 0.4 秒）及规范化/迁移逻辑；
 - `src/IChingGL.Fix/PluginConfiguration.cs`：DTO 的 Dalamud `IPluginConfiguration` 包装；
 - `src/IChingGL.Fix/SettingsStore.cs`：启动加载、版本检查、创建默认值、每次修改后 `SavePluginConfig`；
 - `src/IChingGL.Fix/ConfigWindow.cs`：复选框/滑条修改后保存，并在关闭窗口时再保存；
 - 新配置保存到 `%APPDATA%\XIVLauncherCN\pluginConfigs\I-Ching-GL-Fix.json`。
 
-离线测试验证了 DTO 默认值、规范化与 JSON 往返。用户随后在 `0.1.0.0` 游戏内测试中确认设置在重新打开游戏后仍能保存；并实际出现 `%APPDATA%\XIVLauncherCN\pluginConfigs\I-Ching-GL-Fix.json`，其中 `$type` 为 `IChingGL.Fix.PluginConfiguration, I-Ching-GL-Fix`，写有 `Version: 1`、`ActionRangeEnabled: true`、`ActionRangeBonus: 2.0`、`MovingCastEnabled: true`、`MovingCastWindow: 0.99`。该持久化路径已由用户验证。
+离线测试验证了 DTO 默认值、规范化与 JSON 往返。用户随后在 `0.1.0.0` 游戏内测试中确认设置在重新打开游戏后仍能保存；并实际出现 `%APPDATA%\XIVLauncherCN\pluginConfigs\I-Ching-GL-Fix.json`，其中 `$type` 为 `IChingGL.Fix.PluginConfiguration, I-Ching-GL-Fix`，当时写有 `Version: 1`、`ActionRangeEnabled: true`、`ActionRangeBonus: 2.0`、`MovingCastEnabled: true`、`MovingCastWindow: 0.99`。该持久化路径已由用户验证。0.1.3.0 会把这个旧 Version 1 文件自动迁移为 Version 2 并保底补上 `MovingCastResumeGuard: 0.4`；此迁移目前只有离线逻辑测试，尚未由用户在游戏内验证。

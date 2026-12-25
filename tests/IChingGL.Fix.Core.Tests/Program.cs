@@ -31,27 +31,34 @@ Near(ActionRangePolicy.Apply(0f, 2f), 0f, "zero native range stays zero");
 Near(ActionRangePolicy.Apply(-1f, 2f), -1f, "invalid native range stays original");
 Near(ActionRangePolicy.Apply(20f, float.NaN), 20f, "NaN bonus ignored");
 
-// Moving-cast predicate: local cast state, remaining window, and position opcode.
-Check(MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0.8f, 100, 100, 200), "suppress normal position in window");
-Check(MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0.8f, 200, 100, 200), "suppress combat position in window");
-Check(!MovingCastPolicy.ShouldSuppress(false, true, 3f, 2.5f, 0.8f, 100, 100, 200), "disabled never suppresses");
-Check(!MovingCastPolicy.ShouldSuppress(true, false, 3f, 2.5f, 0.8f, 100, 100, 200), "not casting never suppresses");
-Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2f, 0.8f, 100, 100, 200), "outside window does not suppress");
-Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 3.1f, 0.8f, 100, 100, 200), "negative remaining does not suppress");
-Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0.8f, 999, 100, 200), "other opcode passes through");
-Check(!MovingCastPolicy.ShouldSuppress(true, true, float.NaN, 2.5f, 0.8f, 100, 100, 200), "NaN cast times do not suppress");
-Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0f, 100, 100, 200), "zero window does not suppress");
-Check(MovingCastPolicy.ShouldHoldAction(true, true, false), "hold next action during dirty suppression window");
-Check(MovingCastPolicy.ShouldHoldAction(true, false, true), "hold next action while flushing");
-Check(MovingCastPolicy.ShouldHoldAction(true, true, true), "hold next action for whole dirty flush cycle");
-Check(!MovingCastPolicy.ShouldHoldAction(true, false, false), "do not delay actions when no position was suppressed");
-Check(!MovingCastPolicy.ShouldHoldAction(false, true, true), "disabled moving cast never holds actions");
+// Moving-cast predicate: local cast state, remaining window, tail-resume guard, and position opcode.
+Check(MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0.8f, 0.4f, 100, 100, 200), "suppress normal position in window");
+Check(MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0.8f, 0.4f, 200, 100, 200), "suppress combat position in window");
+Check(!MovingCastPolicy.ShouldSuppress(false, true, 3f, 2.5f, 0.8f, 0.4f, 100, 100, 200), "disabled never suppresses");
+Check(!MovingCastPolicy.ShouldSuppress(true, false, 3f, 2.5f, 0.8f, 0.4f, 100, 100, 200), "not casting never suppresses");
+Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2f, 0.8f, 0.4f, 100, 100, 200), "outside window does not suppress");
+Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 3.1f, 0.8f, 0.4f, 100, 100, 200), "negative remaining does not suppress");
+Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0.8f, 0.4f, 999, 100, 200), "other opcode passes through");
+Check(!MovingCastPolicy.ShouldSuppress(true, true, float.NaN, 2.5f, 0.8f, 0.4f, 100, 100, 200), "NaN cast times do not suppress");
+Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0f, 0.4f, 100, 100, 200), "zero window does not suppress");
+
+// Window 1.0s with guard 0.4s suppresses only (0.4s, 1.0s].
+Check(MovingCastPolicy.IsInSuppressionWindow(true, 3f, 2f, 1f, 0.4f), "remaining 1.0s is at window edge");
+Check(MovingCastPolicy.IsInSuppressionWindow(true, 1f, 0.5f, 1f, 0.4f), "remaining 0.5s is inside guarded window");
+Check(MovingCastPolicy.IsInSuppressionWindow(true, 1f, 0.599609375f, 1f, 0.4f), "remaining 0.400390625s is still inside guarded window");
+Check(!MovingCastPolicy.IsInSuppressionWindow(true, 1f, 0.609375f, 1f, 0.4f), "remaining 0.390625s resumes position packets");
+Check(!MovingCastPolicy.IsInSuppressionWindow(true, 1f, 0.625f, 1f, 0.375f), "remaining exactly at guard resumes position packets");
+Check(MovingCastPolicy.IsInSuppressionWindow(true, 1f, 0.609375f, 1f, 0.375f), "remaining just above guard is inside guarded window");
+Check(!MovingCastPolicy.IsInSuppressionWindow(true, 3f, 2.2f, 1f, 1f), "guard equal to window gives an empty interval");
+Check(MovingCastPolicy.IsInSuppressionWindow(true, 1f, 0.95f, 1f, 0f), "guard zero allows suppression to cast end");
+Check(!MovingCastPolicy.IsInSuppressionWindow(true, 3f, 2.2f, 1f, -1f), "negative guard is invalid");
 
 var settings = new PluginDto();
 Check(settings.Version == UserSettingsData.CurrentVersion, "default DTO version");
 Check(!settings.ActionRangeEnabled && !settings.MovingCastEnabled, "features default off");
 Check(Math.Abs(settings.ActionRangeBonus - 2f) < 0.0001f, "default bonus is 2");
 Check(Math.Abs(settings.MovingCastWindow - 0.8f) < 0.0001f, "default moving-cast window is 0.8");
+Check(Math.Abs(settings.MovingCastResumeGuard - 0.4f) < 0.0001f, "default tail-resume guard is 0.4");
 
 settings.Version = 0;
 settings.ActionRangeBonus = float.NaN;
@@ -66,6 +73,17 @@ Check(Math.Abs(settings.MovingCastWindow - 10f) < 0.0001f, "window upper bound")
 settings.MovingCastWindow = 0f;
 settings.Normalize();
 Check(Math.Abs(settings.MovingCastWindow - 0.05f) < 0.0001f, "window lower bound");
+settings.MovingCastResumeGuard = float.NaN;
+settings.Normalize();
+Check(Math.Abs(settings.MovingCastResumeGuard - 0.4f) < 0.0001f, "NaN guard normalizes to 0.4");
+settings.MovingCastResumeGuard = 20f;
+settings.Normalize();
+Check(Math.Abs(settings.MovingCastResumeGuard - 10f) < 0.0001f, "guard upper bound");
+
+var legacy = new PluginDto { Version = 1, MovingCastResumeGuard = 0f };
+legacy.Normalize();
+Check(legacy.Version == UserSettingsData.CurrentVersion, "version 1 migrates to current DTO version");
+Check(Math.Abs(legacy.MovingCastResumeGuard - 0.4f) < 0.0001f, "version 1 migration adds default 0.4 guard");
 
 string json = JsonSerializer.Serialize(settings);
 PluginDto? roundTrip = JsonSerializer.Deserialize<PluginDto>(json);
@@ -73,8 +91,9 @@ Check(roundTrip is not null, "JSON round-trip returns object");
 Check(roundTrip!.ActionRangeEnabled && roundTrip.MovingCastEnabled, "JSON round-trip enabled flags");
 Check(roundTrip.ActionRangeBonus == settings.ActionRangeBonus, "JSON round-trip bonus");
 Check(roundTrip.MovingCastWindow == settings.MovingCastWindow, "JSON round-trip window");
+Check(roundTrip.MovingCastResumeGuard == settings.MovingCastResumeGuard, "JSON round-trip tail-resume guard");
 Check(roundTrip.Version == UserSettingsData.CurrentVersion, "JSON round-trip version");
-Check(json.Contains("ActionRangeEnabled") && json.Contains("MovingCastWindow"), "DTO serializes intended fields");
+Check(json.Contains("ActionRangeEnabled") && json.Contains("MovingCastWindow") && json.Contains("MovingCastResumeGuard"), "DTO serializes intended fields");
 Check(!json.Contains("Hook") && !json.Contains("Address") && !json.Contains("Signature"), "DTO excludes runtime hook data");
 
 Console.WriteLine($"All {checks} checks passed.");

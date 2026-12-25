@@ -34,21 +34,18 @@ internal sealed class SettingsStore
             return config;
         }
 
-        bool changed = false;
-        if (config.Version > UserSettingsData.CurrentVersion)
+        int oldVersion = config.Version;
+        bool changed = oldVersion != UserSettingsData.CurrentVersion;
+        if (oldVersion > UserSettingsData.CurrentVersion)
         {
             log.Warning($"[I-Ching-GL Fix] 设置版本 {config.Version} 高于当前支持的版本 {UserSettingsData.CurrentVersion}，未识别部分可能被忽略。");
-            config.Version = UserSettingsData.CurrentVersion;
-            changed = true;
-        }
-        else if (config.Version < UserSettingsData.CurrentVersion)
-        {
-            // Version 1 is the first DTO schema. Future migrations belong here.
-            config.Version = UserSettingsData.CurrentVersion;
-            changed = true;
         }
 
         config.Normalize();
+        if (oldVersion < UserSettingsData.CurrentVersion)
+        {
+            log.Information($"[I-Ching-GL Fix] 设置已从版本 {oldVersion} 迁移到 {config.Version}。");
+        }
         if (changed)
         {
             Save(config);
