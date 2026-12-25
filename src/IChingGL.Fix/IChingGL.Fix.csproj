@@ -1,0 +1,24 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <AssemblyName>I-Ching-GL-Fix</AssemblyName>
+    <RootNamespace>IChingGL.Fix</RootNamespace>
+    <Version>0.1.0.0</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <Author>Konn-yaku</Author>
+    <Name>I-Ching-GL Fix</Name>
+    <InternalName>I-Ching-GL-Fix</InternalName>
+    <Punchline>只保留技能距离与移动读条的独立实验修复插件。</Punchline>
+    <Description>I-Ching-GL 最小重写：修正技能距离额外值，重写移动读条为自动启停，并使用独立版本化配置保存设置。这是实验性构建，不是原插件完整重实现。</Description>
+    <RepoUrl>https://github.com/Konn-yaku/I-Ching-GL</RepoUrl>
+    <Tags>ffxiv;dalamud;iching;range;movingcast</Tags>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Compile the tested Core sources into the single distributable plugin assembly. -->
+    <Compile Include="..\IChingGL.Fix.Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -64,3 +64,15 @@ IL 级改动：
 2. 保留原有技能筛选条件：技能表存在、`CanTargetHostile`、`AffectsPosition`、跳过的 RowId 列表和原始返回值为 0 的回退路径。
 3. 用 .NET 10 / x64 编译为新的插件 DLL。
 4. 在测试环境对比 `Bonus = 1 / 2 / 3 / 4` 的实际返回距离，验证 `2` 不再变成 `3`，且辅助/位移技能仍按原规则回退。
+
+## 在最小插件中的实际实现
+
+`src/IChingGL.Fix.Core/ActionRangePolicy.cs` 已实现上述目标语义：
+
+```csharp
+if (originalRange <= 0f || configuredBonus <= 0f) return originalRange;
+float bonus = configuredBonus > 3f ? 3f : configuredBonus;
+return originalRange + bonus;
+```
+
+`src/IChingGL.Fix/ActionRangeService.cs` 通过原插件 `Configuration.ActionRange` 的签名安装 Hook，并保留 `CanTargetHostile`、`AffectsPosition` 与 `RowId` 跳过列表过滤。`tests/IChingGL.Fix.Core.Tests` 已验证 `+2` 返回 `+2`、超过 `+3` 封顶等分支。尚未进游戏验证。

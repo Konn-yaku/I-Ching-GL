@@ -2,12 +2,13 @@ MIT License
 
 Copyright (c) 2026 Konn-yaku and contributors
 
-This license applies only to the original documentation, build scripts, and
-recovery/analysis tooling authored for this repository (for example README.md,
-NOTICE.md, docs/, and tools/). It does not apply to decompiled excerpts of the
-I-Ching-GL plugin under decompiled/, or to third-party reference material under
-references/, whose terms and notices are described in NOTICE.md and in the
-respective directories.
+This license applies only to the original documentation, build scripts,
+recovery/analysis tooling, and the independent minimal plugin source and
+compiled binaries authored for this repository (for example README.md,
+NOTICE.md, docs/, tools/, src/, tests/, packaging/, and dist/). It does not
+apply to decompiled excerpts of the I-Ching-GL plugin under decompiled/, or to
+third-party reference material under references/, whose terms and notices are
+described in NOTICE.md and in the respective directories.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

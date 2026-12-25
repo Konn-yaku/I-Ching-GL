@@ -12,6 +12,10 @@
 - `decompiled/` 下的 C# 文件是出于互操作性研究目的，从用户合法持有的 I-Ching-GL 0.1.6.6 二进制反编译得到的摘录。原插件及其反编译内容的相关权利属于原作者或其他权利人；本仓库不主张对其拥有版权，也没有通过根目录 MIT 许可证对这些摘录授予任何额外许可。
 - 如你是相关权利人并认为本仓库的某个文件侵犯了你的权利，请通过 GitHub Issue 联系仓库维护者，我们会评估并移除相应内容。
 
+## 新编写的“I-Ching-GL Fix”插件
+
+`src/`、`tests/`、`packaging/`、`scripts/` 以及 `dist/` 中的新插件源码和编译产物是本仓库独立编写的实现，不包含、不链接原 I-Ching-GL 的 DLL 或反编译代码。它只重写了“技能距离”和“移动读条”两个功能，不是原插件的完整替代品，也不是原作者的官方版本。新插件源码与编译产物按根目录 `LICENSE` 的 MIT 许可提供。
+
 ## 第三方 MIT 参考
 
 `references/musicyyin-port/` 包含来自 <https://github.com/MusicYYin/DalamudPlugins/pull/42> 的公开文件：

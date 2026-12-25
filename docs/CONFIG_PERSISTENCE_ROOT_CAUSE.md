@@ -154,3 +154,15 @@ public sealed class UserSettings : IPluginConfiguration
 
 - **短期最小修复：** 扩展 `ConfigurationToSave`，加入需要持久化的功能字段，在启动时把这些字段拷回新的 `Configuration`，UI 修改时同步写入 `ConfigurationToSave` 并调用 `Save()`。这能快速解决用户可见的自动关闭问题，但会让保存对象继续混有历史字段。
 - **推荐最终修复：** 用版本化的 `UserSettings` DTO 做唯一真相源，`Configuration` 作为进程内映射；这样技能距离和移动读条重写完成后能共享可靠的跨重启保存。
+
+## 已在新最小插件中的实施（2026-12-25）
+
+新插件使用独立 `InternalName`（`I-Ching-GL-Fix`），因此不复用旧 `ConfigurationToSave` 的 `$type` 配置文件，也不存在旧文件类型冲突。
+
+- `src/IChingGL.Fix.Core/UserSettingsData.cs`：版本化 DTO（当前 `Version = 1`），包含技能距离与移动读条设置及规范化逻辑；
+- `src/IChingGL.Fix/PluginConfiguration.cs`：DTO 的 Dalamud `IPluginConfiguration` 包装；
+- `src/IChingGL.Fix/SettingsStore.cs`：启动加载、版本检查、创建默认值、每次修改后 `SavePluginConfig`；
+- `src/IChingGL.Fix/ConfigWindow.cs`：复选框/滑条修改后保存，并在关闭窗口时再保存；
+- 新配置保存到 `%APPDATA%\XIVLauncherCN\pluginConfigs\I-Ching-GL-Fix.json`。
+
+离线测试验证了 DTO 默认值、规范化与 JSON 往返；**尚未在真实游戏进程里验证 Dalamud 是否创建/读取该配置文件**，这属于用户游戏内验证事项。

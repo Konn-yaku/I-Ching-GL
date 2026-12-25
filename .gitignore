@@ -28,3 +28,9 @@ decompiled/*.dll
 # OS files
 .DS_Store
 Thumbs.db
+
+# Built clean-room redistribution under dist/ is an intentional exception to *.dll/*.zip above
+!/dist/
+!/dist/**
+!/dist/**/*.dll
+!/dist/**/*.zip
