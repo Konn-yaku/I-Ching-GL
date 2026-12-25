@@ -42,6 +42,7 @@ public sealed class Plugin : IDalamudPlugin
         });
 
         PluginInterface.UiBuilder.Draw += windowSystem.Draw;
+        PluginInterface.UiBuilder.OpenMainUi += ToggleConfigWindow;
         PluginInterface.UiBuilder.OpenConfigUi += ToggleConfigWindow;
         Framework.Update += movingCastService.OnFrameworkUpdate;
 
@@ -61,6 +62,7 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         Framework.Update -= movingCastService.OnFrameworkUpdate;
+        PluginInterface.UiBuilder.OpenMainUi -= ToggleConfigWindow;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigWindow;
         PluginInterface.UiBuilder.Draw -= windowSystem.Draw;
         CommandManager.RemoveHandler(CommandName);

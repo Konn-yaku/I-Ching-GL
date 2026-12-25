@@ -8,7 +8,7 @@
 > - 它**不是**原 I-Ching-GL 的完整重实现，也不是原作者的官方修复版。原插件的其余功能（其他战斗/移动辅助、钓鱼动画、雷达透视、包体管理等）都没有包含在新插件里，也不会因为安装新插件而恢复。
 > - 只保留这两个模块是因为需求从一开始就限定为这两项，而且原插件的完整源码不可得、原 DLL 受 Agile.NET / CliSecure 保护；把全部平坦化反编译结果重新做成可编译工程成本高且不稳妥。
 > - 新插件是依据逆向分析、恢复后的方法语义和公开 MIT 移植代码重新编写的干净实现；它不链接、不加载、也不包含原插件受保护的二进制代码。
-> - 当前版本为 `0.1.3.0`。用户已验证 `0.1.0.0` 的技能距离与持久化、`0.1.1.0` 的移动读条基本功能和数值直接输入；`0.1.2.0` 的连发炽炎中断问题在 `0.1.3.0` 由“可调安全恢复值 + 提前恢复发包”方案解决。用户已确认 `0.1.3.0` 在默认安全值 `0.4` 下可以正常使用；其他参数组合和极端网络情况未逐一验证。游戏内验证由使用者本人进行。
+> - 当前版本为 `0.1.3.1`，功能与用户已验证的 `0.1.3.0` 相同，仅修复开发插件警告“未注册主界面回调”：现在同时注册 `UiBuilder.OpenMainUi`。用户已验证 `0.1.0.0` 的技能距离与持久化、`0.1.1.0` 的移动读条基本功能和数值直接输入；`0.1.2.0` 的连发炽炎中断问题在 `0.1.3.0` 由“可调安全恢复值 + 提前恢复发包”方案解决。用户已确认 `0.1.3.0` 在默认安全值 `0.4` 下可以正常使用；其他参数组合和极端网络情况未逐一验证。游戏内验证由使用者本人进行。
 > - 仓库和分析工作没有修改、也不会修改已经安装的 I-Ching-GL 插件目录。
 
 ## 现在可以直接拿到什么
@@ -18,13 +18,13 @@
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.dll](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.dll)
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.json](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.json)
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.deps.json](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.deps.json)
-- [dist/I-Ching-GL-Fix-0.1.3.0.zip](dist/I-Ching-GL-Fix-0.1.3.0.zip)（整包）
+- [dist/I-Ching-GL-Fix-0.1.3.1.zip](dist/I-Ching-GL-Fix-0.1.3.1.zip)（整包）
 
 插件身份：
 
 - 显示名称：`I-Ching-GL Fix`
 - `InternalName`：`I-Ching-GL-Fix`
-- 版本：`0.1.3.0`（`0.1.0.0`、`0.1.1.0`、`0.1.2.0` 是历史测试构建，不再作为当前包）
+- 版本：`0.1.3.1`（`0.1.0.0`、`0.1.1.0`、`0.1.2.0`、`0.1.3.0` 是历史构建，不再作为当前包）
 - 目标 API Level：15（.NET 10 / x64）
 
 **安装前必须由你本人确认：**先在 Dalamud 中禁用原 I-Ching-GL，再把本包复制到单独的本地插件目录；两个插件不能同时启用，否则会重复安装同一个原生 Hook。不要用本包覆盖已安装的原版 DLL。详细步骤见下文及包内 `README.txt`。
@@ -57,6 +57,7 @@
   - 本地读条剩余时间进入窗口时，暂不发送位置包；检测到旧读条结束（包括直接进入下一发读条的情况）后恢复位置包发送。
   - `0.1.1.0/0.1.2.0` 曾使用 `UseAction` Hook 暂存并重放下一发动作。用户测试 `0.1.2.0` 后连发炽炎仍会中断；最新日志显示动作到达时旧读条已结束，插件等待一个未出现的转发位置包，约 0.5 秒后才超时重放。
   - `0.1.3.0` 采用“提前恢复发包”的方案：新增可调安全值 `MovingCastResumeGuard`（默认 `0.4s`）；只拦截 `安全值 < 剩余读条 <= 窗口` 的位置包，剩余时间到达安全值后恢复游戏原生发包。现已移除 `UseAction` Hook 和动作暂存/重放逻辑，让游戏原生动作队列处理下一发技能。详见[可调尾段安全恢复值](docs/MOVING_CAST_TAIL_GUARD.md)。
+  - `0.1.3.1` 修复开发警告：在保留 `UiBuilder.OpenConfigUi` 的同时注册 `UiBuilder.OpenMainUi` 指向同一个设置窗口，并在 `Dispose` 中反注册。详见[开发警告修复记录](docs/OPENMAINUI_WARNING_FIX.md)。
 - **独立版本化设置**
   - 新增 `UserSettingsData` / `PluginConfiguration` DTO，实现 `IPluginConfiguration`。
   - 只保存 `Version`、`ActionRangeEnabled`、`ActionRangeBonus`、`MovingCastEnabled`、`MovingCastWindow`。
@@ -101,6 +102,8 @@
 - 用户确认 `0.1.3.0` 以及默认安全值 `0.4s` 没有问题，可以正常使用（包括连发炽炎不再被中断）。
 - 安全值的 0.4 秒经验值不是协议保证；其他安全值（如 0.3/0.5）、高延迟或丢包场景尚未逐一验证。
 
+**0.1.3.1 的验证状态：** 仅增加 `OpenMainUi` 订阅/反订阅，未更改 Hook、DTO 或游戏内行为；离线构建和 52 项测试通过。开发警告是否消失、从插件库远程安装后的主界面入口是否正常仍需用户在游戏内确认。
+
 ## 安装与使用
 
 本插件已收录到 [Konn-yaku/DalamudPlugins](https://github.com/Konn-yaku/DalamudPlugins) 自定义插件仓库：在 `/xlsettings` 的「实验性」→「自定义插件仓库」添加 `https://raw.githubusercontent.com/Konn-yaku/DalamudPlugins/main/pluginmaster.json`，保存后在 `/xlplugins` 搜索 **I-Ching-GL Fix** 即可安装。也可以直接使用上面的 GitHub Release 压缩包。无论哪种安装方式，都必须先禁用原 I-Ching-GL。
@@ -139,7 +142,7 @@
 │  └─ package.ps1                  # 构建、校验并生成 dist/、zip、SHA256SUMS
 ├─ dist/
 │  ├─ I-Ching-GL-Fix/              # 可安装候选：dll、插件 JSON、deps.json、README、许可证
-│  └─ I-Ching-GL-Fix-0.1.3.0.zip
+│  └─ I-Ching-GL-Fix-0.1.3.1.zip
 ├─ decompiled/
 │  ├─ README.md
 │  └─ SamplePlugin/Hook/
@@ -158,6 +161,7 @@
    ├─ MOVING_CAST_SIGNATURE_FIX.md # 0.1.0.0 移动读条失败日志、签名与 opcode 修复
    ├─ MOVING_CAST_ACTION_QUEUE_FIX.md # 0.1.1.0 连发炽炎中断的动作排队时机修复
    ├─ MOVING_CAST_TAIL_GUARD.md     # 0.1.3.0 可调安全恢复值、移除动作排队
+   ├─ OPENMAINUI_WARNING_FIX.md      # 0.1.3.1 开发插件主界面回调警告修复
    └─ REVERSE_ENGINEERING_PLAN.md  # 最初的可行性计划
 ```
 
@@ -178,7 +182,7 @@ dotnet build src/IChingGL.Fix/IChingGL.Fix.csproj -c Release
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 ```
 
-本次构建的插件版本为 `0.1.3.0`；其 `dist` 产物及校验值见 `dist/I-Ching-GL-Fix/SHA256SUMS.txt`。GitHub 仓库不包含原插件二进制；`decompiled/` 只是分析摘录。要复现反编译研究，请使用自己的合法插件副本和 `tools/RuntimeRecovery`。
+本次构建的插件版本为 `0.1.3.1`；其 `dist` 产物及校验值见 `dist/I-Ching-GL-Fix/SHA256SUMS.txt`。GitHub 仓库不包含原插件二进制；`decompiled/` 只是分析摘录。要复现反编译研究，请使用自己的合法插件副本和 `tools/RuntimeRecovery`。
 
 ## 第三方参考与许可证
 
@@ -188,4 +192,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 
 ## 状态
 
-2026-12-25：`0.1.0.0` 经用户首次游戏内测试确认技能距离和持久化正常，但移动读条因错误匹配 normal opcode 而关闭；`0.1.1.0` 修复签名和直接输入后，用户确认移动读条与设置界面正常，但连发炽炎下一发仍会被中断；`0.1.2.0` 的动作暂存提前方案经用户测试仍未消除中断。`0.1.3.0` 采纳用户提出的提前恢复发包方案：安全值 `MovingCastResumeGuard` 可调（默认 `0.4s`），只拦截 `(安全值, 窗口]`，并移除 `UseAction` 暂存/重放与 500ms 超时状态机。**用户已确认 `0.1.3.0` 在默认安全值 0.4 下可以正常使用。**
+2026-12-25：`0.1.0.0` 经用户首次游戏内测试确认技能距离和持久化正常，但移动读条因错误匹配 normal opcode 而关闭；`0.1.1.0` 修复签名和直接输入后，用户确认移动读条与设置界面正常，但连发炽炎下一发仍会被中断；`0.1.2.0` 的动作暂存提前方案经用户测试仍未消除中断。`0.1.3.0` 采纳用户提出的提前恢复发包方案：安全值 `MovingCastResumeGuard` 可调（默认 `0.4s`），只拦截 `(安全值, 窗口]`，并移除 `UseAction` 暂存/重放与 500ms 超时状态机；**用户已确认 `0.1.3.0` 在默认安全值 0.4 下可以正常使用。** `0.1.3.1` 修复开发插件警告“未注册主界面回调”，注册并反注册 `UiBuilder.OpenMainUi`，不改变游戏内行为。**`0.1.3.1` 已发布，等待用户从远程插件库订阅验证。**
