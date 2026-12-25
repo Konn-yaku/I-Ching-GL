@@ -1,0 +1,30 @@
+# Local reverse-engineering workspace and large generated/intermediate artifacts
+/analysis/
+/work/
+
+# Plugin binaries, dependencies, recovered outputs, memory dumps and archives
+decompiled/*.dll
+*.dll
+*.exe
+*.pdb
+*.mem
+*.zip
+*.nupkg
+*.7z
+
+# Build outputs
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+
+# Local configuration and secrets
+.env
+.env.*
+*.local.*
+
+# OS files
+.DS_Store
+Thumbs.db
