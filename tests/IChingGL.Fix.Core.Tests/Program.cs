@@ -42,6 +42,31 @@ Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0.8f, 0.4f, 999, 10
 Check(!MovingCastPolicy.ShouldSuppress(true, true, float.NaN, 2.5f, 0.8f, 0.4f, 100, 100, 200), "NaN cast times do not suppress");
 Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0f, 0.4f, 100, 100, 200), "zero window does not suppress");
 
+// A suppressed location must be copied and kept until the same round leaves the window.
+// This is the regression case: move during remaining 2s..1s, stop, then reach the guard.
+var replay = new MovingCastPositionBuffer();
+Check(!replay.HasPending && replay.SuppressedCount == 0, "replay buffer starts empty");
+byte[] earlierPosition = [0xD2, 0x01, 0x00, 0x01];
+byte[] finalPosition = [0xD2, 0x01, 0x00, 0x02];
+Check(replay.Record(earlierPosition) == 1, "first suppressed packet starts round count");
+Check(replay.Record(finalPosition) == 2, "second suppressed packet increments round count");
+Check(ReferenceEquals(replay.LatestPacket, finalPosition), "latest suppressed position is retained");
+Check(replay.HasPending && replay.SuppressedCount == 2, "pending final position survives until restore");
+Check(ReferenceEquals(replay.LatestPacket, finalPosition), "no extra position packet is required after stopping");
+Check(replay.Record([0xD2, 0x01, 0x00, 0x03]) == 3, "continuing to move replaces the pending position");
+Check(replay.LatestPacket![3] == 3, "newer position wins over the earlier pending position");
+replay.Clear();
+Check(!replay.HasPending && replay.SuppressedCount == 0, "successful replay clears pending state");
+Check(replay.Record(earlierPosition) == 1, "next cast starts a fresh count");
+
+// The two movement packets have different capture sizes in the original plugin's naming:
+// normal/Instance (0x1D2) needs 72 bytes; combat/Handler (0x141) needs 64 bytes.
+Check(MovingCastPolicy.GetPositionCaptureLength(100, 100, 200) == MovingCastPolicy.UpdatePositionInstanceCaptureBytes,
+    "normal/instance packet length");
+Check(MovingCastPolicy.GetPositionCaptureLength(200, 100, 200) == MovingCastPolicy.UpdatePositionHandlerCaptureBytes,
+    "combat/handler packet length");
+Check(MovingCastPolicy.GetPositionCaptureLength(999, 100, 200) == 0, "other opcodes have no position length");
+
 // Window 1.0s with guard 0.4s suppresses only (0.4s, 1.0s].
 Check(MovingCastPolicy.IsInSuppressionWindow(true, 3f, 2f, 1f, 0.4f), "remaining 1.0s is at window edge");
 Check(MovingCastPolicy.IsInSuppressionWindow(true, 1f, 0.5f, 1f, 0.4f), "remaining 0.5s is inside guarded window");

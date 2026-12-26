@@ -9,6 +9,7 @@ namespace IChingGL.Fix;
 
 internal sealed class MovingCastService : IDisposable
 {
+    private const int MaxReplayAttempts = 3;
     private const string SendPacketCallSignature =
         "E8 ?? ?? ?? ?? 84 ?? 74 ?? 48 ?? ?? C7 87 ?? ?? ?? ?? ?? ?? ?? ??";
     // Current CN client: the short instruction ("41 B8 ?? ?? ?? ?? F6 C2") has two matches
@@ -24,8 +25,13 @@ internal sealed class MovingCastService : IDisposable
     private readonly Hook<SendPacketDelegate>? packetHook;
     private readonly uint normalPositionOpcode;
     private readonly uint combatPositionOpcode;
-
-    private int suppressedInWindow;
+    private readonly object gate = new();
+    private readonly MovingCastPositionBuffer positionBuffer = new();
+    private nint pendingClient;
+    private uint pendingThird;
+    private uint pendingFourth;
+    private bool pendingPriority;
+    private int replayAttempts;
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
@@ -77,38 +83,72 @@ internal sealed class MovingCastService : IDisposable
 
     public void OnFrameworkUpdate(IFramework framework)
     {
-        if (!config.MovingCastEnabled)
+        lock (gate)
         {
-            suppressedInWindow = 0;
-            return;
-        }
+            if (!positionBuffer.HasPending)
+            {
+                return;
+            }
 
-        if (suppressedInWindow > 0 && !IsSuppressionWindowActive(Plugin.ObjectTable.LocalPlayer))
-        {
-            int count = suppressedInWindow;
-            suppressedInWindow = 0;
-            log.Information(
-                $"[I-Ching-GL Fix] 移动读条已到安全恢复点，恢复位置包发送；本轮共拦截 {count} 个位置包" +
-                $"（窗口 {config.MovingCastWindow:F2}s，安全值 {config.MovingCastResumeGuard:F2}s）。");
+            var player = Plugin.ObjectTable.LocalPlayer;
+            if (player is null)
+            {
+                AbandonPendingLocked("本地玩家已不可用");
+                return;
+            }
+
+            if (IsSuppressionWindowActive(player))
+            {
+                return;
+            }
+
+            string reason = config.MovingCastEnabled ? "已离开拦截窗口" : "功能已关闭";
+            TryReplayLatestPositionLocked(reason);
         }
     }
 
     public void Dispose()
     {
-        suppressedInWindow = 0;
-        packetHook?.Dispose();
+        lock (gate)
+        {
+            if (positionBuffer.HasPending)
+            {
+                try
+                {
+                    if (Plugin.ObjectTable.LocalPlayer is not null)
+                    {
+                        TryReplayLatestPositionLocked("插件卸载", retryOnFailure: false);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Error(ex, "[I-Ching-GL Fix] 插件卸载时补发最后位置包失败。");
+                }
+
+                positionBuffer.Clear();
+                replayAttempts = 0;
+            }
+
+            packetHook?.Dispose();
+        }
     }
 
     private unsafe bool SendPacketDetour(nint client, nint packet, uint third, uint fourth, bool priority)
     {
-        if (packetHook is null)
+        var hook = packetHook;
+        if (hook is null)
         {
             return false;
         }
 
-        if (packet != 0)
+        if (packet == 0)
         {
-            ushort opcode = *(ushort*)packet;
+            return hook.Original(client, packet, third, fourth, priority);
+        }
+
+        ushort opcode = *(ushort*)packet;
+        lock (gate)
+        {
             var player = Plugin.ObjectTable.LocalPlayer;
             if (config.MovingCastEnabled && player is not null &&
                 MovingCastPolicy.ShouldSuppress(
@@ -122,19 +162,53 @@ internal sealed class MovingCastService : IDisposable
                     normalPositionOpcode,
                     combatPositionOpcode))
             {
-                if (suppressedInWindow == 0)
+                int captureLength = MovingCastPolicy.GetPositionCaptureLength(
+                    opcode, normalPositionOpcode, combatPositionOpcode);
+                if (captureLength > 0)
                 {
-                    float remaining = player.TotalCastTime - player.CurrentCastTime;
-                    log.Information(
-                        $"[I-Ching-GL Fix] 移动读条开始拦截位置包：opcode={opcode}，剩余读条={remaining:F3}s，" +
-                        $"窗口={config.MovingCastWindow:F2}s，安全值={config.MovingCastResumeGuard:F2}s。");
-                }
-                suppressedInWindow++;
-                return true;
-            }
-        }
+                    try
+                    {
+                        var snapshot = new byte[captureLength];
+                        Marshal.Copy(packet, snapshot, 0, captureLength);
+                        pendingClient = client;
+                        pendingThird = third;
+                        pendingFourth = fourth;
+                        pendingPriority = priority;
+                        int count = positionBuffer.Record(snapshot);
 
-        return packetHook.Original(client, packet, third, fourth, priority);
+                        if (count == 1)
+                        {
+                            float remaining = player.TotalCastTime - player.CurrentCastTime;
+                            log.Information(
+                                $"[I-Ching-GL Fix] 移动读条开始拦截位置包：opcode={opcode}，剩余读条={remaining:F3}s，" +
+                                $"窗口={config.MovingCastWindow:F2}s，安全值={config.MovingCastResumeGuard:F2}s。");
+                        }
+
+                        return true;
+                    }
+                    catch (Exception ex)
+                    {
+                        // Never turn a diagnostic/buffering failure into a broken client send.
+                        log.Error(ex, "[I-Ching-GL Fix] 保存待补发的位置包失败；本次位置包将按原路径发送。");
+                    }
+                }
+            }
+
+            if (positionBuffer.HasPending && !IsSuppressionWindowActive(player))
+            {
+                if (player is null)
+                {
+                    AbandonPendingLocked("本地玩家已不可用");
+                }
+                else
+                {
+                    TryReplayLatestPositionLocked(
+                        config.MovingCastEnabled ? "已离开拦截窗口" : "功能已关闭");
+                }
+            }
+
+            return hook.Original(client, packet, third, fourth, priority);
+        }
     }
 
     private bool IsSuppressionWindowActive(IPlayerCharacter? player)
@@ -150,5 +224,83 @@ internal sealed class MovingCastService : IDisposable
             player.CurrentCastTime,
             config.MovingCastWindow,
             config.MovingCastResumeGuard);
+    }
+
+    private unsafe void TryReplayLatestPositionLocked(string reason, bool retryOnFailure = true)
+    {
+        byte[]? pending = positionBuffer.LatestPacket;
+        if (pending is null || packetHook is null)
+        {
+            return;
+        }
+
+        replayAttempts++;
+        bool sent = false;
+        try
+        {
+            fixed (byte* pendingPointer = pending)
+            {
+                sent = packetHook.Original(
+                    pendingClient,
+                    (nint)pendingPointer,
+                    pendingThird,
+                    pendingFourth,
+                    pendingPriority);
+            }
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex, $"[I-Ching-GL Fix] 补发最后位置包时发生异常（尝试 {replayAttempts}/{MaxReplayAttempts}）。");
+        }
+
+        if (sent)
+        {
+            int count = positionBuffer.SuppressedCount;
+            int bytes = pending.Length;
+            positionBuffer.Clear();
+            replayAttempts = 0;
+            log.Information(
+                $"[I-Ching-GL Fix] 移动读条恢复位置发送（{reason}），已补发最后位置包；" +
+                $"本轮共拦截 {count} 个位置包，补发 {bytes} 字节" +
+                $"（窗口 {config.MovingCastWindow:F2}s，安全值 {config.MovingCastResumeGuard:F2}s）。");
+            return;
+        }
+
+        if (retryOnFailure && replayAttempts < MaxReplayAttempts)
+        {
+            log.Warning(
+                $"[I-Ching-GL Fix] 补发最后位置包未成功（尝试 {replayAttempts}/{MaxReplayAttempts}）；" +
+                "将在后续帧继续重试。");
+            return;
+        }
+
+        int droppedCount = positionBuffer.SuppressedCount;
+        positionBuffer.Clear();
+        replayAttempts = 0;
+        if (!retryOnFailure)
+        {
+            log.Error(
+                $"[I-Ching-GL Fix] 补发最后位置包失败（{reason}），已放弃；" +
+                $"本轮拦截 {droppedCount} 个位置包。");
+            return;
+        }
+
+        log.Error(
+            $"[I-Ching-GL Fix] 补发最后位置包连续失败 {MaxReplayAttempts} 次，已放弃；" +
+            $"本轮拦截 {droppedCount} 个位置包。服务器位置可能尚未同步，请反馈日志。");
+    }
+
+    private void AbandonPendingLocked(string reason)
+    {
+        if (!positionBuffer.HasPending)
+        {
+            return;
+        }
+
+        int count = positionBuffer.SuppressedCount;
+        positionBuffer.Clear();
+        replayAttempts = 0;
+        log.Warning(
+            $"[I-Ching-GL Fix] 放弃补发最后位置包（{reason}）；本轮已拦截 {count} 个位置包。");
     }
 }

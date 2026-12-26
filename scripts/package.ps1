@@ -27,7 +27,7 @@ $manifestObject = [IO.File]::ReadAllText($manifest, [Text.Encoding]::UTF8) | Con
 if ($manifestObject.InternalName -ne "I-Ching-GL-Fix") {
     throw "Unexpected InternalName: $($manifestObject.InternalName)"
 }
-if ($manifestObject.AssemblyVersion -ne "0.1.3.1") {
+if ($manifestObject.AssemblyVersion -ne "0.1.3.2") {
     throw "Unexpected AssemblyVersion: $($manifestObject.AssemblyVersion)"
 }
 
