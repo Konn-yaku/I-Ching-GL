@@ -47,22 +47,28 @@ Check(!MovingCastPolicy.ShouldSuppress(true, true, 3f, 2.5f, 0f, 0.4f, 100, 100,
 // This is the regression case: move during remaining 2s..1s, stop, then reach the guard.
 var replay = new MovingCastPositionBuffer();
 Check(!replay.HasPending && replay.SuppressedCount == 0, "replay buffer starts empty");
+Check(replay.FrozenAnchor is null, "replay buffer starts without a frozen anchor");
 byte[] earlierPosition = [0xD2, 0x01, 0x00, 0x01];
 byte[] finalPosition = [0xD2, 0x01, 0x00, 0x02];
-Check(replay.Record(earlierPosition) == 1, "first suppressed packet starts round count");
-Check(ReferenceEquals(replay.FrozenAnchor, earlierPosition), "first suppressed packet becomes the frozen anchor");
-Check(replay.Record(finalPosition) == 2, "second suppressed packet increments round count");
-Check(ReferenceEquals(replay.FrozenAnchor, earlierPosition), "later packets do not replace the frozen anchor");
+byte[] serverAcknowledgedState = [0xD2, 0x01, 0x00, 0x00];
+Check(replay.Record(earlierPosition, serverAcknowledgedState) == 1, "first suppressed packet starts round count");
+Check(ReferenceEquals(replay.FrozenAnchor, serverAcknowledgedState), "round anchor is the last forwarded state, not the first suppressed packet");
+Check(!ReferenceEquals(replay.FrozenAnchor, earlierPosition), "first suppressed packet is not used as the anchor when a previous state exists");
+Check(replay.Record(finalPosition, finalPosition) == 2, "second suppressed packet increments round count");
+Check(ReferenceEquals(replay.FrozenAnchor, serverAcknowledgedState), "later packets cannot replace the frozen anchor");
 Check(ReferenceEquals(replay.LatestPacket, finalPosition), "latest suppressed position is retained");
 Check(replay.HasPending && replay.SuppressedCount == 2, "pending final position survives until restore");
 Check(ReferenceEquals(replay.LatestPacket, finalPosition), "no extra position packet is required after stopping");
-Check(replay.Record([0xD2, 0x01, 0x00, 0x03]) == 3, "continuing to move replaces the pending position");
+Check(replay.Record([0xD2, 0x01, 0x00, 0x03], null) == 3, "continuing to move replaces the pending position");
 Check(replay.LatestPacket![3] == 3, "newer position wins over the earlier pending position");
 replay.Clear();
 Check(!replay.HasPending && replay.SuppressedCount == 0, "successful replay clears pending state");
 Check(replay.FrozenAnchor is null, "successful replay clears the frozen anchor");
-Check(replay.Record(earlierPosition) == 1, "next cast starts a fresh count");
-Check(ReferenceEquals(replay.FrozenAnchor, earlierPosition), "next cast starts a fresh frozen anchor");
+Check(replay.Record(earlierPosition, null) == 1, "next cast without a previous state starts a fresh count");
+Check(replay.FrozenAnchor is null, "without a last-forwarded state the round has no anchor and falls back to whole-packet drop");
+replay.Clear();
+Check(replay.Record(earlierPosition, earlierPosition) == 1, "next cast with a previous state starts a fresh count");
+Check(ReferenceEquals(replay.FrozenAnchor, earlierPosition), "next cast takes its fresh anchor from the last forwarded state");
 
 // The two movement packets have different capture sizes in the original plugin's naming:
 // normal/Instance (0x1D2) needs 72 bytes; combat/Handler (0x141) needs 64 bytes.

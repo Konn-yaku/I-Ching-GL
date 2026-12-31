@@ -35,6 +35,8 @@ internal sealed class MovingCastService : IDisposable
     private int rotationForwardedCount;
     private int rotationPatchFallbackCount;
     private bool rotationPatchFailureLogged;
+    private byte[]? lastForwardedNormal;
+    private byte[]? lastForwardedCombat;
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
@@ -88,15 +90,20 @@ internal sealed class MovingCastService : IDisposable
     {
         lock (gate)
         {
-            if (!positionBuffer.HasPending)
-            {
-                return;
-            }
-
             var player = Plugin.ObjectTable.LocalPlayer;
             if (player is null)
             {
-                AbandonPendingLocked("本地玩家已不可用");
+                lastForwardedNormal = null;
+                lastForwardedCombat = null;
+                if (positionBuffer.HasPending)
+                {
+                    AbandonPendingLocked("本地玩家已不可用");
+                }
+                return;
+            }
+
+            if (!positionBuffer.HasPending)
+            {
                 return;
             }
 
@@ -152,6 +159,8 @@ internal sealed class MovingCastService : IDisposable
         ushort opcode = *(ushort*)packet;
         lock (gate)
         {
+            int captureLength = MovingCastPolicy.GetPositionCaptureLength(
+                opcode, normalPositionOpcode, combatPositionOpcode);
             var player = Plugin.ObjectTable.LocalPlayer;
             if (config.MovingCastEnabled && player is not null &&
                 MovingCastPolicy.ShouldSuppress(
@@ -165,8 +174,6 @@ internal sealed class MovingCastService : IDisposable
                     normalPositionOpcode,
                     combatPositionOpcode))
             {
-                int captureLength = MovingCastPolicy.GetPositionCaptureLength(
-                    opcode, normalPositionOpcode, combatPositionOpcode);
                 if (captureLength > 0)
                 {
                     byte[]? snapshot = null;
@@ -179,7 +186,10 @@ internal sealed class MovingCastService : IDisposable
                         pendingThird = third;
                         pendingFourth = fourth;
                         pendingPriority = priority;
-                        int count = positionBuffer.Record(snapshot);
+                        // The frozen template is the last position state the server actually
+                        // acknowledged before this window, not the first suppressed packet
+                        // (which may already contain the player's first moved state).
+                        int count = positionBuffer.Record(snapshot, GetLastForwardedState(opcode));
                         recorded = true;
 
                         if (count == 1)
@@ -238,7 +248,8 @@ internal sealed class MovingCastService : IDisposable
                                     rotationPatchFailureLogged = true;
                                     log.Warning(
                                         $"[I-Ching-GL Fix] 未能生成保留朝向的补丁位置包（opcode={opcode}，" +
-                                        $"captureLength={captureLength}）；该包退回为整包丢弃。");
+                                        $"captureLength={captureLength}，anchorAvailable={anchor is not null}）；" +
+                                        "该包退回为整包丢弃。");
                                 }
                             }
                         }
@@ -261,7 +272,49 @@ internal sealed class MovingCastService : IDisposable
                 }
             }
 
-            return hook.Original(client, packet, third, fourth, priority);
+            // Any position packet that takes the normal path is the newest state the server
+            // actually knows. Keep it as the template for the next suppression round.
+            byte[]? outgoingSnapshot = null;
+            if (captureLength > 0)
+            {
+                outgoingSnapshot = new byte[captureLength];
+                Marshal.Copy(packet, outgoingSnapshot, 0, captureLength);
+            }
+
+            bool forwarded = hook.Original(client, packet, third, fourth, priority);
+            if (forwarded && outgoingSnapshot is not null)
+            {
+                RememberLastForwarded(outgoingSnapshot, opcode);
+            }
+
+            return forwarded;
+        }
+    }
+
+    private byte[]? GetLastForwardedState(ushort opcode)
+    {
+        if (opcode == normalPositionOpcode)
+        {
+            return lastForwardedNormal;
+        }
+
+        if (opcode == combatPositionOpcode)
+        {
+            return lastForwardedCombat;
+        }
+
+        return null;
+    }
+
+    private void RememberLastForwarded(byte[] snapshot, ushort opcode)
+    {
+        if (opcode == normalPositionOpcode)
+        {
+            lastForwardedNormal = snapshot;
+        }
+        else if (opcode == combatPositionOpcode)
+        {
+            lastForwardedCombat = snapshot;
         }
     }
 
@@ -313,6 +366,11 @@ internal sealed class MovingCastService : IDisposable
             int bytes = pending.Length;
             int forwarded = rotationForwardedCount;
             int fallback = rotationPatchFallbackCount;
+            if (pending.Length >= 2)
+            {
+                ushort pendingOpcode = (ushort)(pending[0] | (pending[1] << 8));
+                RememberLastForwarded(pending, pendingOpcode);
+            }
             positionBuffer.Clear();
             replayAttempts = 0;
             rotationForwardedCount = 0;
@@ -360,6 +418,8 @@ internal sealed class MovingCastService : IDisposable
         int count = positionBuffer.SuppressedCount;
         positionBuffer.Clear();
         replayAttempts = 0;
+        lastForwardedNormal = null;
+        lastForwardedCombat = null;
         log.Warning(
             $"[I-Ching-GL Fix] 放弃补发最后位置包（{reason}）；本轮已拦截 {count} 个位置包。");
     }

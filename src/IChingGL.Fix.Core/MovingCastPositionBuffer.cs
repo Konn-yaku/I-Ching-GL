@@ -17,13 +17,19 @@ public sealed class MovingCastPositionBuffer
     public byte[]? LatestPacket => latestPacket;
 
     /// <summary>
-    /// The first suppressed packet of the current round. Its position bytes stay frozen for the
-    /// whole round while every forwarded packet keeps the live rotation.
+    /// The state the server last acknowledged before the window began. Its non-rotation bytes
+    /// (animation state, flags and positions) stay frozen for the whole round while every
+    /// forwarded packet keeps the live rotation. Null means no usable previous state is known;
+    /// callers must then fall back to the old whole-packet drop.
     /// </summary>
     public byte[]? FrozenAnchor => frozenAnchor;
 
-    /// <summary>Store a fresh copy of the newest suppressed packet and return this round's count.</summary>
-    public int Record(byte[] packet)
+    /// <summary>
+    /// Store a fresh copy of the newest suppressed packet and return this round's count.
+    /// <paramref name="frozenAnchor"/> is only used for the first packet of a round (the last
+    /// packet forwarded before the window); later packets cannot replace it.
+    /// </summary>
+    public int Record(byte[] packet, byte[]? frozenAnchor)
     {
         ArgumentNullException.ThrowIfNull(packet);
         if (packet.Length == 0)
@@ -32,7 +38,7 @@ public sealed class MovingCastPositionBuffer
         }
 
         latestPacket = packet;
-        frozenAnchor ??= packet;
+        this.frozenAnchor ??= frozenAnchor;
         return ++SuppressedCount;
     }
 

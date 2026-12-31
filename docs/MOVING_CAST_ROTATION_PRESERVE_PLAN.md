@@ -4,7 +4,7 @@
 
 依据：[移动读条下目标移出正面视野时读条中断：朝向（rotation）发包分析](MOVING_CAST_FACING_ROTATION_ANALYSIS.md)
 
-状态：**已实施（0.1.4.0），但实测发现只冻结坐标仍会中断；已在 0.1.4.1 修正为“非 rotation 状态全部取 anchor”。** 0.1.4.1 离线构建与 101 项测试通过；游戏内验证待用户进行。详见 [0.1.4.1 修正记录](MOVING_CAST_ANIMATION_STATE_FIX.md)。
+状态：**已实施（0.1.4.0），实测发现只冻结坐标仍会中断 → 0.1.4.1 改为“非 rotation 状态全部取 anchor”，实测仍中断 → 0.1.4.2 改为 anchor 取“窗口前最后一个正常转发的包”。** 0.1.4.2 离线构建与 105 项测试通过；游戏内验证待用户进行。详见 [0.1.4.1 修正记录](MOVING_CAST_ANIMATION_STATE_FIX.md) 和 [0.1.4.2 anchor 来源修正](MOVING_CAST_ANCHOR_SOURCE_FIX.md)。
 
 ## 1. 目标
 
@@ -281,3 +281,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 - 剩余校验/回退、0.1.3.2 的 `latest` 原始包补发逻辑不变。
 
 测试从 97 增至 101 项（新增“rotation 之后的全部字节等于 anchor，且不等于 live 的移动状态”等 4 条断言），全部通过；版本号 0.1.4.1；发布包与插件库同步更新。
+
+### 0.1.4.2 修正（2026-12-31 再次实测后）
+
+0.1.4.1 实测在 `保留实时朝向=开` 时仍中断：5 轮 `opcode=321` 都在开始拦截后 41–85ms（剩余约 0.63–0.67s）就恢复，`=关` 两轮正常到 0.30s。日志显示首次拦截发生在剩余约 0.68–0.72s 而非 1.00s：首个被拦截包已经是玩家开始移动后的状态（位置和动画/flags 都已移动），把它当 anchor 仍会让服务器看到移动。
+
+0.1.4.2 改为：
+
+- `MovingCastService` 记住“窗口前最后一个正常转发的包” `lastForwardedNormal / lastForwardedCombat`；正常路径的位置包发送成功后更新，补发 latest 成功后也更新；本地玩家不可用时清空；
+- 进入窗口的第一包调用 `positionBuffer.Record(snapshot, GetLastForwardedState(opcode))`，anchor 取 last-forwarded；首个被拦截包不再成为 anchor；
+- 没有任何可用上一状态时 anchor 为 null，该轮不生成补丁，退回 0.1.3.2 的整包丢弃（移动读条仍可用）；
+- 补丁包构造不变：live 32 字节头 + live rotation/interpolateRotation + anchor 的其余全部状态。
+
+测试 101 → 105 项（anchor 取 last-forwarded、无 anchor 回退、后续包不覆盖 anchor 等），全部通过；版本号 0.1.4.2；发布包与插件库同步更新。
