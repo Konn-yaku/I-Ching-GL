@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Text.Json;
 using IChingGL.Fix.Core;
 
@@ -238,6 +239,36 @@ BinaryPrimitives.WriteSingleLittleEndian(nonFiniteAnchor.AsSpan(instancePosOffse
 var freshLiveInstance = MakeInstancePacket(1.50f, 1.60f, 40f, 50f, 60f, 41f, 51f, 61f);
 Check(!MovingCastRotationPatch.TryBuildPatched(freshLiveInstance, nonFiniteAnchor, instanceOpcode, instanceOpcode, handlerOpcode, out _),
     "non-finite frozen position falls back");
+
+// 0.1.4.3: geometry diagnostics helpers (decode anchor position, compute facing angle).
+var geometryInstance = MakeInstancePacket(0.10f, 0.11f, 10f, 20f, 30f, 11f, 21f, 31f);
+Check(MovingCastGeometry.TryReadPosition(geometryInstance, instanceOpcode, instanceOpcode, handlerOpcode, out var geometryInstancePos),
+    "geometry reads instance position");
+Near(geometryInstancePos.X, 10f, "geometry instance x");
+Near(geometryInstancePos.Y, 20f, "geometry instance y");
+Near(geometryInstancePos.Z, 30f, "geometry instance z");
+
+var geometryHandler = MakeHandlerPacket(0.10f, 12f, 22f, 32f);
+Check(MovingCastGeometry.TryReadPosition(geometryHandler, handlerOpcode, instanceOpcode, handlerOpcode, out var geometryHandlerPos),
+    "geometry reads handler position");
+Near(geometryHandlerPos.X, 12f, "geometry handler x");
+Near(geometryHandlerPos.Y, 22f, "geometry handler y");
+Near(geometryHandlerPos.Z, 32f, "geometry handler z");
+
+Check(!MovingCastGeometry.TryReadPosition(geometryInstance, 999, instanceOpcode, handlerOpcode, out _),
+    "geometry rejects unknown opcode");
+Check(!MovingCastGeometry.TryReadPosition(geometryHandler.AsSpan(0, 51).ToArray(), handlerOpcode, instanceOpcode, handlerOpcode, out _),
+    "geometry rejects short packet");
+
+Near(MovingCastGeometry.BearingRadians(Vector3.Zero, new Vector3(0f, 0f, 1f)), 0f, "bearing north is zero");
+Near(MovingCastGeometry.BearingRadians(Vector3.Zero, new Vector3(1f, 0f, 0f)), MathF.PI / 2f, "bearing east is pi/2");
+Near(MathF.Abs(MovingCastGeometry.BearingRadians(new Vector3(5f, 0f, 5f), new Vector3(5f, 0f, 4f))), MathF.PI, "bearing south is +/-pi");
+
+Near(MovingCastGeometry.AngleDeltaDegrees(0.1f, 0.1f), 0f, "same rotation gives zero angle");
+Near(MovingCastGeometry.AngleDeltaDegrees(0f, MathF.PI), 180f, "opposite rotation gives 180 degrees");
+Near(MovingCastGeometry.AngleDeltaDegrees(MathF.PI * 2f - 0.1f, 0.1f), 0.2f * 180f / MathF.PI, "angle delta wraps across zero");
+Near(MovingCastGeometry.Distance(new Vector3(0f, 0f, 0f), new Vector3(3f, 4f, 0f)), 5f, "3D distance");
+Near(MovingCastGeometry.HorizontalDistance(new Vector3(0f, 100f, 0f), new Vector3(3f, 0f, 4f)), 5f, "horizontal distance ignores y");
 
 Console.WriteLine($"All {checks} checks passed.");
 

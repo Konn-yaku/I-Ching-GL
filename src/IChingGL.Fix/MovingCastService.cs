@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Numerics;
 using Dalamud;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Hooking;
@@ -37,6 +38,13 @@ internal sealed class MovingCastService : IDisposable
     private bool rotationPatchFailureLogged;
     private byte[]? lastForwardedNormal;
     private byte[]? lastForwardedCombat;
+    private bool geometryHasTarget;
+    private bool geometryDiagnosticFailureLogged;
+    private float geometryMaxAngleDegrees;
+    private float geometryMaxAnchorTargetDistance;
+    private float geometryMaxLiveTargetDistance;
+    private float geometryMaxDisplacement;
+    private float geometryLastAngleDegrees;
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
@@ -196,12 +204,15 @@ internal sealed class MovingCastService : IDisposable
                         {
                             rotationForwardedCount = 0;
                             rotationPatchFallbackCount = 0;
+                            ResetGeometryDiagnostics();
                             float remaining = player.TotalCastTime - player.CurrentCastTime;
                             log.Information(
                                 $"[I-Ching-GL Fix] 移动读条开始拦截位置包：opcode={opcode}，剩余读条={remaining:F3}s，" +
                                 $"窗口={config.MovingCastWindow:F2}s，安全值={config.MovingCastResumeGuard:F2}s，" +
                                 $"保留实时朝向={(config.MovingCastPreserveFacing ? "开" : "关")}。");
                         }
+
+                        UpdateGeometryDiagnostics(player, opcode, count == 1);
                     }
                     catch (Exception ex)
                     {
@@ -318,6 +329,130 @@ internal sealed class MovingCastService : IDisposable
         }
     }
 
+    private void ResetGeometryDiagnostics()
+    {
+        geometryHasTarget = false;
+        geometryMaxAngleDegrees = 0f;
+        geometryMaxAnchorTargetDistance = 0f;
+        geometryMaxLiveTargetDistance = 0f;
+        geometryMaxDisplacement = 0f;
+        geometryLastAngleDegrees = 0f;
+    }
+
+    /// <summary>
+    /// Read-only diagnostics for the residual "cancelled around 0.45s" issue. We compare the
+    /// live rotation (sent in the patched packet) with the direction from the frozen anchor to
+    /// the current target. A growing angle means the server's position-based facing check is
+    /// looking at a different direction than the client.
+    /// </summary>
+    private void UpdateGeometryDiagnostics(IPlayerCharacter player, ushort opcode, bool firstPacket)
+    {
+        try
+        {
+            var anchor = positionBuffer.FrozenAnchor;
+            if (anchor is null ||
+                !MovingCastGeometry.TryReadPosition(
+                    anchor, opcode, normalPositionOpcode, combatPositionOpcode, out var anchorPos))
+            {
+                return;
+            }
+
+            var livePos = player.Position;
+            float displacement = MovingCastGeometry.Distance(anchorPos, livePos);
+            geometryMaxDisplacement = MathF.Max(geometryMaxDisplacement, displacement);
+
+            bool hasTarget = false;
+            Vector3 targetPos = default;
+            uint targetId = (uint)player.TargetObjectId;
+            if (targetId != 0)
+            {
+                var target = Plugin.ObjectTable.SearchByEntityId(targetId);
+                if (target is not null)
+                {
+                    targetPos = target.Position;
+                    hasTarget = true;
+                }
+            }
+
+            float angle = 0f;
+            if (hasTarget)
+            {
+                float bearing = MovingCastGeometry.BearingRadians(anchorPos, targetPos);
+                angle = MovingCastGeometry.AngleDeltaDegrees(player.Rotation, bearing);
+                float anchorTarget = MovingCastGeometry.Distance(anchorPos, targetPos);
+                float liveTarget = MovingCastGeometry.Distance(livePos, targetPos);
+
+                geometryHasTarget = true;
+                geometryLastAngleDegrees = angle;
+                geometryMaxAngleDegrees = MathF.Max(geometryMaxAngleDegrees, angle);
+                geometryMaxAnchorTargetDistance = MathF.Max(geometryMaxAnchorTargetDistance, anchorTarget);
+                geometryMaxLiveTargetDistance = MathF.Max(geometryMaxLiveTargetDistance, liveTarget);
+            }
+
+            if (!firstPacket)
+            {
+                return;
+            }
+
+            float remaining = player.TotalCastTime - player.CurrentCastTime;
+            if (hasTarget)
+            {
+                float bearing = MovingCastGeometry.BearingRadians(anchorPos, targetPos);
+                log.Information(
+                    $"[I-Ching-GL Fix] 移动读条几何诊断 开始：opcode={opcode}，剩余读条={remaining:F3}s，" +
+                    $"targetId=0x{targetId:X}，" +
+                    $"anchor=({anchorPos.X:F2},{anchorPos.Y:F2},{anchorPos.Z:F2})，" +
+                    $"live=({livePos.X:F2},{livePos.Y:F2},{livePos.Z:F2})，位移={displacement:F2}m，" +
+                    $"target=({targetPos.X:F2},{targetPos.Y:F2},{targetPos.Z:F2})，" +
+                    $"anchor→target={MovingCastGeometry.Distance(anchorPos, targetPos):F2}m，" +
+                    $"live→target={MovingCastGeometry.Distance(livePos, targetPos):F2}m，" +
+                    $"rotation={MovingCastGeometry.RadiansToDegrees(player.Rotation):F1}°，" +
+                    $"anchor→target方向={MovingCastGeometry.RadiansToDegrees(bearing):F1}°，" +
+                    $"夹角={angle:F1}°。");
+            }
+            else
+            {
+                log.Information(
+                    $"[I-Ching-GL Fix] 移动读条几何诊断 开始：opcode={opcode}，剩余读条={remaining:F3}s，target=无，" +
+                    $"anchor=({anchorPos.X:F2},{anchorPos.Y:F2},{anchorPos.Z:F2})，" +
+                    $"live=({livePos.X:F2},{livePos.Y:F2},{livePos.Z:F2})，位移={displacement:F2}m，无法计算夹角。");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!geometryDiagnosticFailureLogged)
+            {
+                geometryDiagnosticFailureLogged = true;
+                log.Warning(ex, "[I-Ching-GL Fix] 几何诊断日志记录失败（不影响读条和发包）。");
+            }
+        }
+    }
+
+    private void LogGeometryDiagnosticsSummary(string reason, int packetCount)
+    {
+        try
+        {
+            var player = Plugin.ObjectTable.LocalPlayer;
+            string casting = player is null ? "player=null" : $"仍在读条={player.IsCasting}";
+            string geometry = geometryHasTarget
+                ? $"最大夹角={geometryMaxAngleDegrees:F1}°，末次夹角={geometryLastAngleDegrees:F1}°，" +
+                  $"最大anchor→target={geometryMaxAnchorTargetDistance:F2}m，" +
+                  $"最大live→target={geometryMaxLiveTargetDistance:F2}m"
+                : "没有可用目标，夹角未计算";
+            log.Information(
+                $"[I-Ching-GL Fix] 移动读条几何诊断 结束：reason={reason}，{casting}，本轮={packetCount} 包，" +
+                $"最大位移={geometryMaxDisplacement:F2}m，{geometry}。");
+        }
+        catch (Exception ex)
+        {
+            if (!geometryDiagnosticFailureLogged)
+            {
+                geometryDiagnosticFailureLogged = true;
+                log.Warning(ex, "[I-Ching-GL Fix] 几何诊断汇总日志记录失败（不影响读条和发包）。");
+            }
+        }
+    }
+
     private bool IsSuppressionWindowActive(IPlayerCharacter? player)
     {
         if (!config.MovingCastEnabled || player is null)
@@ -381,6 +516,7 @@ internal sealed class MovingCastService : IDisposable
                 $"（窗口 {config.MovingCastWindow:F2}s，安全值 {config.MovingCastResumeGuard:F2}s），" +
                 $"保留实时朝向转发 {forwarded} 个" +
                 (fallback > 0 ? $"、回退整包丢弃 {fallback} 个" : string.Empty) + "。");
+            LogGeometryDiagnosticsSummary(reason, count);
             return;
         }
 
