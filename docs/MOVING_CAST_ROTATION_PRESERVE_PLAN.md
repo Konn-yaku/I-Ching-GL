@@ -4,7 +4,7 @@
 
 依据：[移动读条下目标移出正面视野时读条中断：朝向（rotation）发包分析](MOVING_CAST_FACING_ROTATION_ANALYSIS.md)
 
-状态：**已实施（0.1.4.0）**，离线构建与 97 项测试通过；游戏内验证待用户进行。
+状态：**已实施（0.1.4.0），但实测发现只冻结坐标仍会中断；已在 0.1.4.1 修正为“非 rotation 状态全部取 anchor”。** 0.1.4.1 离线构建与 101 项测试通过；游戏内验证待用户进行。详见 [0.1.4.1 修正记录](MOVING_CAST_ANIMATION_STATE_FIX.md)。
 
 ## 1. 目标
 
@@ -268,3 +268,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 - 版本号与 `scripts/package.ps1` 断言升为 `0.1.4.0`；新增 `analysis/release-notes-0.1.4.0.md`；README/release notes 已更新；
 - 离线：**97 项检查全部通过**，Release 构建 0 警告 0 错误；
 - 待办：用户游戏内验证（第 7.3 节清单）。验证通过前 README 的 0.1.4.0 状态保持“待游戏内验证”。
+
+### 0.1.4.1 修正（2026-12-31 实测后）
+
+0.1.4.0 实测在 `保留实时朝向=开` 时移动读条失效，`opcode=321` 的轮次在开始拦截后 52–104ms 就被取消。根因是 `TryBuildPatched` 以 live 包为底只替换位置，`UpdatePositionHandler` 的 `animationType/animationState/clientAnimationType/headPosition` 和 `UpdatePositionInstance` 的 `flags` 仍是 live 的“移动中”状态，服务器仍按移动处理。
+
+0.1.4.1 改为：
+
+- `patched[0..32)` 来自 live（保留包头）；
+- `patched[32..)` 来自 anchor（动画状态、flags、位置、插值位置、尾部字段全部冻结）；
+- 再把 live 的 rotation（Instance 含 interpolateRotation）覆盖回 `[32..36/40)`；
+- 剩余校验/回退、0.1.3.2 的 `latest` 原始包补发逻辑不变。
+
+测试从 97 增至 101 项（新增“rotation 之后的全部字节等于 anchor，且不等于 live 的移动状态”等 4 条断言），全部通过；版本号 0.1.4.1；发布包与插件库同步更新。

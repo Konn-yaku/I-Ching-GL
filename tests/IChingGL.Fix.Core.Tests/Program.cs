@@ -139,12 +139,23 @@ Check(roundTrip.Version == UserSettingsData.CurrentVersion, "JSON round-trip ver
 Check(json.Contains("ActionRangeEnabled") && json.Contains("MovingCastWindow") && json.Contains("MovingCastResumeGuard") && json.Contains("MovingCastPreserveFacing"), "DTO serializes intended fields");
 Check(!json.Contains("Hook") && !json.Contains("Address") && !json.Contains("Signature"), "DTO excludes runtime hook data");
 
-// 0.1.4.0: a suppressed packet is forwarded with the frozen position but the live rotation.
+// 0.1.4.1: a suppressed packet is forwarded with the anchor's full non-rotation state and the
+// live rotation. Freezing only the coordinates was still treated as movement by the server.
 const ushort instanceOpcode = 466;
 const ushort handlerOpcode = 321;
 
 var anchorInstance = MakeInstancePacket(0.10f, 0.11f, 10f, 20f, 30f, 11f, 21f, 31f);
 var liveInstance = MakeInstancePacket(1.50f, 1.60f, 40f, 50f, 60f, 41f, 51f, 61f);
+anchorInstance[4] = 0xA1;
+liveInstance[4] = 0xB1;
+anchorInstance[40] = 0x11;
+anchorInstance[41] = 0x12;
+anchorInstance[42] = 0x13;
+anchorInstance[43] = 0x14;
+liveInstance[40] = 0x81;
+liveInstance[41] = 0x82;
+liveInstance[42] = 0x83;
+liveInstance[43] = 0x84;
 var liveInstanceBefore = (byte[])liveInstance.Clone();
 int instancePosOffset = MovingCastRotationPatch.UpdatePositionInstancePositionOffset;
 int instancePosLength = MovingCastRotationPatch.UpdatePositionInstancePositionLength;
@@ -161,14 +172,28 @@ Check(patchedInstance.AsSpan(MovingCastRotationPatch.RotationOffset, 4)
 Check(patchedInstance.AsSpan(MovingCastRotationPatch.RotationOffset + 4, 4)
         .SequenceEqual(liveInstance.AsSpan(MovingCastRotationPatch.RotationOffset + 4, 4)),
     "instance patch keeps the live interpolated rotation");
-Check(patchedInstance.AsSpan(0, instancePosOffset).SequenceEqual(liveInstance.AsSpan(0, instancePosOffset)),
-    "instance patch leaves bytes before the position untouched");
-Check(patchedInstance.AsSpan(68, 4).SequenceEqual(liveInstance.AsSpan(68, 4)),
-    "instance patch leaves the trailing u32 untouched");
+Check(patchedInstance.AsSpan(0, 32).SequenceEqual(liveInstance.AsSpan(0, 32)),
+    "instance patch keeps the live header");
+Check(patchedInstance.AsSpan(40, 4).SequenceEqual(anchorInstance.AsSpan(40, 4)),
+    "instance patch freezes the movement flags from the anchor");
+Check(patchedInstance.AsSpan(40, 32).SequenceEqual(anchorInstance.AsSpan(40, 32)),
+    "instance patch uses the anchor for flags, positions and the trailing u32");
+Check(!patchedInstance.AsSpan(40, 4).SequenceEqual(liveInstance.AsSpan(40, 4)),
+    "instance patch does not carry the live movement flags");
 Check(liveInstance.AsSpan().SequenceEqual(liveInstanceBefore), "instance patch does not mutate the live source packet");
 
 var anchorHandler = MakeHandlerPacket(0.20f, 10f, 20f, 30f);
 var liveHandler = MakeHandlerPacket(2.20f, 40f, 50f, 60f);
+anchorHandler[4] = 0xA2;
+liveHandler[4] = 0xB2;
+anchorHandler[36] = 0x21;
+anchorHandler[37] = 0x22;
+anchorHandler[38] = 0x23;
+anchorHandler[39] = 0x24;
+liveHandler[36] = 0x91;
+liveHandler[37] = 0x92;
+liveHandler[38] = 0x93;
+liveHandler[39] = 0x94;
 var liveHandlerBefore = (byte[])liveHandler.Clone();
 int handlerPosOffset = MovingCastRotationPatch.UpdatePositionHandlerPositionOffset;
 int handlerPosLength = MovingCastRotationPatch.UpdatePositionHandlerPositionLength;
@@ -182,10 +207,14 @@ Check(patchedHandler.AsSpan(handlerPosOffset, handlerPosLength)
 Check(patchedHandler.AsSpan(MovingCastRotationPatch.RotationOffset, 4)
         .SequenceEqual(liveHandler.AsSpan(MovingCastRotationPatch.RotationOffset, 4)),
     "handler patch keeps the live rotation");
-Check(patchedHandler.AsSpan(0, handlerPosOffset).SequenceEqual(liveHandler.AsSpan(0, handlerPosOffset)),
-    "handler patch leaves bytes before the position untouched");
-Check(patchedHandler.AsSpan(handlerPosOffset + handlerPosLength).SequenceEqual(liveHandler.AsSpan(handlerPosOffset + handlerPosLength)),
-    "handler patch leaves bytes after the position untouched");
+Check(patchedHandler.AsSpan(0, 32).SequenceEqual(liveHandler.AsSpan(0, 32)),
+    "handler patch keeps the live header");
+Check(patchedHandler.AsSpan(36, 4).SequenceEqual(anchorHandler.AsSpan(36, 4)),
+    "handler patch freezes animation state from the anchor");
+Check(patchedHandler.AsSpan(36, 28).SequenceEqual(anchorHandler.AsSpan(36, 28)),
+    "handler patch uses the anchor for animation state, position and trailing bytes");
+Check(!patchedHandler.AsSpan(36, 4).SequenceEqual(liveHandler.AsSpan(36, 4)),
+    "handler patch does not carry the live animation state");
 Check(liveHandler.AsSpan().SequenceEqual(liveHandlerBefore), "handler patch does not mutate the live source packet");
 
 Check(!MovingCastRotationPatch.TryBuildPatched(liveInstance, anchorInstance, 999, instanceOpcode, handlerOpcode, out var unknownPatch),

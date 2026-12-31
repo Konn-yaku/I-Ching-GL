@@ -4,10 +4,10 @@ namespace IChingGL.Fix.Core;
 
 /// <summary>
 /// Builds the replacement for an intercepted position packet that the moving-cast window will
-/// forward instead of dropping. The live packet's rotation (and interpolated rotation) is kept,
-/// while its position (and interpolated position) is replaced with the frozen anchor from the
-/// start of the window. The server therefore keeps seeing the caster at the frozen position but
-/// continues to receive the client's auto-facing rotation updates.
+/// forward instead of dropping. The full non-rotation state (animation/movement flags, position
+/// and interpolated position) comes from the frozen anchor from the start of the window, while
+/// the live packet's rotation (and interpolated rotation) is kept on top. The server therefore
+/// keeps seeing a standing-still player but continues to receive the client's auto-facing updates.
 /// </summary>
 public static class MovingCastRotationPatch
 {
@@ -25,9 +25,11 @@ public static class MovingCastRotationPatch
     public const int UpdatePositionHandlerPositionLength = 12;
 
     /// <summary>
-    /// Returns a copy of <paramref name="livePacket"/> with its position bytes replaced by the
-    /// frozen anchor's position bytes. Returns false (and an empty array) for an unknown opcode,
-    /// a short buffer, or non-finite floats, so callers can fall back to the old whole-packet drop.
+    /// Returns a copy of <paramref name="livePacket"/> whose header stays live, whose rotation
+    /// fields stay live, and whose entire remaining state (animation/movement state, flags,
+    /// position and interpolated position) comes from <paramref name="frozenAnchor"/>. Returns
+    /// false (and an empty array) for an unknown opcode, a short buffer, or non-finite floats,
+    /// so callers can fall back to the old whole-packet drop.
     /// </summary>
     public static bool TryBuildPatched(
         byte[] livePacket,
@@ -67,7 +69,7 @@ public static class MovingCastRotationPatch
             return false;
         }
 
-        if (livePacket.Length < length || frozenAnchor.Length < positionOffset + positionLength)
+        if (livePacket.Length < length || frozenAnchor.Length < length)
         {
             return false;
         }
@@ -80,9 +82,14 @@ public static class MovingCastRotationPatch
             return false;
         }
 
+        // Keep the live header (bytes 0..31) and the live rotation fields. Everything after the
+        // rotation comes from the anchor: animationType/animationState/jump_state for
+        // UpdatePositionHandler, flags and both positions for UpdatePositionInstance. Leaving any
+        // of those live would still tell the server that the player is moving.
         var output = new byte[length];
-        Buffer.BlockCopy(livePacket, 0, output, 0, length);
-        Buffer.BlockCopy(frozenAnchor, positionOffset, output, positionOffset, positionLength);
+        Buffer.BlockCopy(livePacket, 0, output, 0, RotationOffset);
+        Buffer.BlockCopy(frozenAnchor, RotationOffset, output, RotationOffset, length - RotationOffset);
+        Buffer.BlockCopy(livePacket, RotationOffset, output, RotationOffset, rotationLength);
         patched = output;
         return true;
     }
