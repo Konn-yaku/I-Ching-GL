@@ -270,6 +270,63 @@ Near(MovingCastGeometry.AngleDeltaDegrees(MathF.PI * 2f - 0.1f, 0.1f), 0.2f * 18
 Near(MovingCastGeometry.Distance(new Vector3(0f, 0f, 0f), new Vector3(3f, 4f, 0f)), 5f, "3D distance");
 Near(MovingCastGeometry.HorizontalDistance(new Vector3(0f, 100f, 0f), new Vector3(3f, 0f, 4f)), 5f, "horizontal distance ignores y");
 
+// 0.1.4.4: send the anchor->target bearing as the rotation while the server holds the anchor position.
+Check(MovingCastGeometry.TryComputeAnchorFacing(new Vector3(0f, 0f, 0f), new Vector3(0f, 0f, 10f), out var northFacing),
+    "anchor facing computes for a target to the north");
+Near(northFacing, 0f, "anchor facing to the north is zero");
+Near(MovingCastGeometry.AngleDeltaDegrees(northFacing,
+        MovingCastGeometry.BearingRadians(Vector3.Zero, new Vector3(0f, 0f, 10f))), 0f,
+    "anchor facing equals the anchor->target bearing");
+Check(!MovingCastGeometry.TryComputeAnchorFacing(Vector3.Zero, Vector3.Zero, out _),
+    "coincident target has no anchor facing");
+Check(!MovingCastGeometry.TryComputeAnchorFacing(Vector3.Zero, new Vector3(0.005f, 0f, 0f), out _),
+    "near-coincident target has no anchor facing");
+
+var rotationWriteInstance = MakeInstancePacket(1.0f, 1.1f, 10f, 20f, 30f, 11f, 21f, 31f);
+var rotationWriteInstanceBefore = (byte[])rotationWriteInstance.Clone();
+Check(MovingCastRotationPatch.TryWriteRotation(rotationWriteInstance, instanceOpcode, instanceOpcode, handlerOpcode, 0.75f),
+    "instance rotation write succeeds");
+Near(BinaryPrimitives.ReadSingleLittleEndian(rotationWriteInstance.AsSpan(MovingCastRotationPatch.RotationOffset)), 0.75f,
+    "instance rotation write updates rotation");
+Near(BinaryPrimitives.ReadSingleLittleEndian(rotationWriteInstance.AsSpan(MovingCastRotationPatch.RotationOffset + 4)), 0.75f,
+    "instance rotation write updates interpolated rotation");
+Check(rotationWriteInstance.AsSpan(0, 32).SequenceEqual(rotationWriteInstanceBefore.AsSpan(0, 32)),
+    "instance rotation write leaves bytes before rotation untouched");
+Check(rotationWriteInstance.AsSpan(40).SequenceEqual(rotationWriteInstanceBefore.AsSpan(40)),
+    "instance rotation write leaves bytes after rotation untouched");
+
+var rotationWriteHandler = MakeHandlerPacket(1.0f, 10f, 20f, 30f);
+var rotationWriteHandlerBefore = (byte[])rotationWriteHandler.Clone();
+Check(MovingCastRotationPatch.TryWriteRotation(rotationWriteHandler, handlerOpcode, instanceOpcode, handlerOpcode, 0.75f),
+    "handler rotation write succeeds");
+Near(BinaryPrimitives.ReadSingleLittleEndian(rotationWriteHandler.AsSpan(MovingCastRotationPatch.RotationOffset)), 0.75f,
+    "handler rotation write updates rotation");
+Check(rotationWriteHandler.AsSpan(0, 32).SequenceEqual(rotationWriteHandlerBefore.AsSpan(0, 32)),
+    "handler rotation write leaves bytes before rotation untouched");
+Check(rotationWriteHandler.AsSpan(36).SequenceEqual(rotationWriteHandlerBefore.AsSpan(36)),
+    "handler rotation write leaves bytes after rotation untouched");
+Check(!MovingCastRotationPatch.TryWriteRotation(rotationWriteHandler, 999, instanceOpcode, handlerOpcode, 0.5f),
+    "rotation write rejects unknown opcode");
+Check(!MovingCastRotationPatch.TryWriteRotation(rotationWriteHandler.AsSpan(0, 63).ToArray(), handlerOpcode, instanceOpcode, handlerOpcode, 0.5f),
+    "rotation write rejects short handler packet");
+Check(!MovingCastRotationPatch.TryWriteRotation(rotationWriteInstance, instanceOpcode, instanceOpcode, handlerOpcode, float.NaN),
+    "rotation write rejects non-finite rotation");
+
+var facingBuildAnchor = MakeInstancePacket(0.10f, 0.11f, 10f, 20f, 30f, 11f, 21f, 31f);
+var facingBuildLive = MakeInstancePacket(1.50f, 1.60f, 40f, 50f, 60f, 41f, 51f, 61f);
+Check(MovingCastRotationPatch.TryBuildPatched(facingBuildLive, facingBuildAnchor, instanceOpcode, instanceOpcode, handlerOpcode, out var facingPatched),
+    "anchor-facing patch builds");
+var facingBuildBearing = MovingCastGeometry.BearingRadians(
+    new Vector3(10f, 20f, 30f), new Vector3(40f, 50f, 60f));
+Check(MovingCastRotationPatch.TryWriteRotation(facingPatched, instanceOpcode, instanceOpcode, handlerOpcode, facingBuildBearing),
+    "anchor-facing rotation writes into the patched packet");
+Near(MovingCastGeometry.AngleDeltaDegrees(
+        BinaryPrimitives.ReadSingleLittleEndian(facingPatched.AsSpan(MovingCastRotationPatch.RotationOffset)),
+        facingBuildBearing), 0f,
+    "patched rotation matches anchor->target after compensation");
+Check(facingPatched.AsSpan(40, 32).SequenceEqual(facingBuildAnchor.AsSpan(40, 32)),
+    "anchor-facing compensation leaves the frozen anchor state in place");
+
 Console.WriteLine($"All {checks} checks passed.");
 
 static void FillPattern(byte[] data)

@@ -94,6 +94,50 @@ public static class MovingCastRotationPatch
         return true;
     }
 
+    /// <summary>
+    /// Overwrites the rotation field(s) of an already built patched packet. For
+    /// UpdatePositionInstance both rotation and interpolateRotation are written; for
+    /// UpdatePositionHandler only rotation is. Returns false for unknown opcode, a short
+    /// buffer or a non-finite angle.
+    /// </summary>
+    public static bool TryWriteRotation(
+        byte[] packet,
+        ushort packetOpcode,
+        uint normalPositionOpcode,
+        uint combatPositionOpcode,
+        float rotationRadians)
+    {
+        if (packet is null || !float.IsFinite(rotationRadians))
+        {
+            return false;
+        }
+
+        if (packetOpcode == normalPositionOpcode)
+        {
+            if (packet.Length < MovingCastPolicy.UpdatePositionInstanceCaptureBytes)
+            {
+                return false;
+            }
+
+            BinaryPrimitives.WriteSingleLittleEndian(packet.AsSpan(RotationOffset), rotationRadians);
+            BinaryPrimitives.WriteSingleLittleEndian(packet.AsSpan(RotationOffset + 4), rotationRadians);
+            return true;
+        }
+
+        if (packetOpcode == combatPositionOpcode)
+        {
+            if (packet.Length < MovingCastPolicy.UpdatePositionHandlerCaptureBytes)
+            {
+                return false;
+            }
+
+            BinaryPrimitives.WriteSingleLittleEndian(packet.AsSpan(RotationOffset), rotationRadians);
+            return true;
+        }
+
+        return false;
+    }
+
     private static bool AllFinite(byte[] data, int offset, int byteCount)
     {
         for (int i = 0; i < byteCount; i += 4)

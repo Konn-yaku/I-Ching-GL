@@ -8,7 +8,7 @@
 > - 它**不是**原 I-Ching-GL 的完整重实现，也不是原作者的官方修复版。原插件的其余功能（其他战斗/移动辅助、钓鱼动画、雷达透视、包体管理等）都没有包含在新插件里，也不会因为安装新插件而恢复。
 > - 只保留这两个模块是因为需求从一开始就限定为这两项，而且原插件的完整源码不可得、原 DLL 受 Agile.NET / CliSecure 保护；把全部平坦化反编译结果重新做成可编译工程成本高且不稳妥。
 > - 新插件是依据逆向分析、恢复后的方法语义和公开 MIT 移植代码重新编写的干净实现；它不链接、不加载、也不包含原插件受保护的二进制代码。
-> - 当前版本为 `0.1.4.3`，在 0.1.4.2 基础上**只增加移动施法几何诊断日志**（不改冻结/补发/发包逻辑）：每轮记录 anchor/live/target 位置、距离、rotation 与 anchor→target 方向夹角，用来确认剩余约 0.45s 的中断是否源于面向夹角。0.1.4.2 在 `0.1.4.1` 基础上修正 anchor 来源：0.1.4.1 仍用窗口内首个被拦截包当 anchor，而日志显示该包已经是玩家开始移动后的状态（位置和动画/flags 都已移动），所以启用“保留实时朝向”后仍在 41–85ms 内被取消。0.1.4.2 记录**窗口前最后一个正常转发的位置包**作为 anchor（服务器已知的静止状态），窗口内补丁包以它为底、只覆盖 live 的 rotation；没有可用上一状态时退回 0.1.3.2 的整包丢弃。0.1.4.0 的核心目标不变：窗口内不再整包丢弃，而是**冻结状态、保留实时的 rotation（朝向）**再转发；`MovingCastPreserveFacing` 默认开启，关闭可回退到 0.1.3.2 的整包丢弃行为。`0.1.3.2` 修复“移动后提前停下，服务器仍停在原地”的位置不同步：移动读条拦截期间保存最新位置包，在离开拦截窗口时补发。`0.1.3.1` 修复开发插件警告“未注册主界面回调”：同时注册 `UiBuilder.OpenMainUi`。用户已验证 `0.1.0.0` 的技能距离与持久化、`0.1.1.0` 的移动读条基本功能和数值直接输入；`0.1.2.0` 的连发炽炎中断问题在 `0.1.3.0` 由“可调安全恢复值 + 提前恢复发包”方案解决。用户已确认 `0.1.3.0` 在默认安全值 `0.4` 下可以正常使用；其他参数组合和极端网络情况未逐一验证。游戏内验证由使用者本人进行。
+> - 当前版本为 `0.1.4.4`，在 0.1.4.3 基础上修复已确认的**面向夹角**问题：窗口内发送的 rotation 不再用客户端 rotation（移动时是移动方向），而改为从冻结 anchor 位置指向目标的方向 `atan2(target.x-anchor.x, target.z-anchor.z)`（0x1D2 同时写 interpolateRotation）；无目标时回退 live rotation。0.1.4.3 的诊断已确认：提前取消时最大夹角 82.4°/96.3°，走到安全值时最大 53.8–66.3°，距离未变。0.1.4.3 只增加了移动施法几何诊断日志（不改冻结/补发/发包逻辑），每轮记录 anchor/live/target 位置、距离、rotation 与 anchor→target 方向夹角。0.1.4.2 在 `0.1.4.1` 基础上修正 anchor 来源：0.1.4.1 仍用窗口内首个被拦截包当 anchor，而日志显示该包已经是玩家开始移动后的状态（位置和动画/flags 都已移动），所以启用“保留实时朝向”后仍在 41–85ms 内被取消。0.1.4.2 记录**窗口前最后一个正常转发的位置包**作为 anchor（服务器已知的静止状态），窗口内补丁包以它为底、只覆盖 live 的 rotation；没有可用上一状态时退回 0.1.3.2 的整包丢弃。0.1.4.0 的核心目标不变：窗口内不再整包丢弃，而是**冻结状态、保留实时的 rotation（朝向）**再转发；`MovingCastPreserveFacing` 默认开启，关闭可回退到 0.1.3.2 的整包丢弃行为。`0.1.3.2` 修复“移动后提前停下，服务器仍停在原地”的位置不同步：移动读条拦截期间保存最新位置包，在离开拦截窗口时补发。`0.1.3.1` 修复开发插件警告“未注册主界面回调”：同时注册 `UiBuilder.OpenMainUi`。用户已验证 `0.1.0.0` 的技能距离与持久化、`0.1.1.0` 的移动读条基本功能和数值直接输入；`0.1.2.0` 的连发炽炎中断问题在 `0.1.3.0` 由“可调安全恢复值 + 提前恢复发包”方案解决。用户已确认 `0.1.3.0` 在默认安全值 `0.4` 下可以正常使用；其他参数组合和极端网络情况未逐一验证。游戏内验证由使用者本人进行。
 > - 仓库和分析工作没有修改、也不会修改已经安装的 I-Ching-GL 插件目录。
 
 ## 现在可以直接拿到什么
@@ -18,14 +18,14 @@
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.dll](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.dll)
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.json](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.json)
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.deps.json](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.deps.json)
-- [dist/I-Ching-GL-Fix-0.1.4.2.zip](dist/I-Ching-GL-Fix-0.1.4.2.zip)（整包）
+- [dist/I-Ching-GL-Fix-0.1.4.4.zip](dist/I-Ching-GL-Fix-0.1.4.4.zip)（整包）
 - [dist/I-Ching-GL-Fix-0.1.3.2.zip](dist/I-Ching-GL-Fix-0.1.3.2.zip)（回退用旧包，非当前版本）
 
 插件身份：
 
 - 显示名称：`I-Ching-GL Fix`
 - `InternalName`：`I-Ching-GL-Fix`
-- 版本：`0.1.4.2`（`0.1.0.0`、`0.1.1.0`、`0.1.2.0`、`0.1.3.0`、`0.1.3.1`、`0.1.3.2`、`0.1.4.0`、`0.1.4.1` 是历史构建，不再作为当前包）
+- 版本：`0.1.4.4`（`0.1.0.0`、`0.1.1.0`、`0.1.2.0`、`0.1.3.0`、`0.1.3.1`、`0.1.3.2`、`0.1.4.0`、`0.1.4.1`、`0.1.4.2`、`0.1.4.3` 是历史构建，不再作为当前包）
 - 目标 API Level：15（.NET 10 / x64）
 
 **安装前必须由你本人确认：**先在 Dalamud 中禁用原 I-Ching-GL，再把本包复制到单独的本地插件目录；两个插件不能同时启用，否则会重复安装同一个原生 Hook。不要用本包覆盖已安装的原版 DLL。详细步骤见下文及包内 `README.txt`。
@@ -64,6 +64,7 @@
   - `0.1.4.1` 修复上述回归：补丁包改为以 anchor 整包为底，`rotation` 之外的全部状态（`animationType/animationState/clientAnimationType/headPosition`、Instance `flags`、位置、插值位置）都取 anchor，仅 `rotation/interpolateRotation` 覆盖为 live；live 的 32 字节头保留。**实测仍会中断**：anchor 取的是“首个被拦截包”，而日志显示它已经是开始移动后的状态。详见[0.1.4.2 anchor 来源修正](docs/MOVING_CAST_ANCHOR_SOURCE_FIX.md)。
   - `0.1.4.2` 修正 anchor 来源：记录**窗口前最后一个正常转发位置包**（服务器已知的静止状态）作为 anchor，进入窗口后首包不再覆盖它；正常路径转发成功的包和补发成功的 latest 都会更新这个 lastForwarded 状态；无可用上一状态时退回 0.1.3.2 的整包丢弃。补丁包仍是 live 头 + live rotation + anchor 的其余全部状态。测试 105 项。
   - `0.1.4.3` **只增加几何诊断日志，不改发包/冻结逻辑**：每轮首包和 `TryReplayLatestPositionLocked` 成功后输出 anchor/live/target 位置、位移、`anchor→target` / `live→target` 距离、rotation 与 `anchor→target` 方向夹角，以及本轮最大夹角/最大距离。用来确认 0.30/0.40 下 0.43–0.46s 的提前取消是否角度超限。详见[几何诊断日志](docs/MOVING_CAST_GEOMETRY_DIAGNOSTICS.md)。
+  - `0.1.4.4` 根据诊断确认的“面向夹角超限”修复：窗口内发送的 rotation 改为 `atan2(target.x-anchor.x, target.z-anchor.z)`（从冻结 anchor 位置指向目标），0x1D2 同时写 interpolateRotation；无目标/自身目标/重合时回退 live rotation。其余补丁（live 头、anchor 的位置/动画/flags）不变；设置文案改为“冻结位置时保持面向目标”。详见[面向夹角修复计划](docs/MOVING_CAST_ANCHOR_FACING_FIX_PLAN.md)。测试 144 项。
 - **独立版本化设置**
   - 新增 `UserSettingsData` / `PluginConfiguration` DTO，实现 `IPluginConfiguration`。
   - 只保存 `Version`、`ActionRangeEnabled`、`ActionRangeBonus`、`MovingCastEnabled`、`MovingCastWindow`、`MovingCastResumeGuard`、`MovingCastPreserveFacing`。
@@ -82,7 +83,7 @@
 已完成（离线）：
 
 - `dotnet build -c Release` 0 警告 0 错误。
-- 纯逻辑测试全部通过（123 项）：技能距离公式（含 `+2` 不再变 `+3`）、配置序列化与校验、可调安全值的 `(安全值, 窗口]` 边界、v1→v2→v3 迁移、位置包缓存与补发状态、last-forwarded anchor 语义、anchor 完整状态冻结+实时 rotation 补丁的字节布局、几何诊断的位置解码/方向角/夹角/距离等。
+- 纯逻辑测试全部通过（144 项）：技能距离公式（含 `+2` 不再变 `+3`）、配置序列化与校验、可调安全值的 `(安全值, 窗口]` 边界、v1→v2→v3 迁移、位置包缓存与补发状态、last-forwarded anchor 语义、anchor 完整状态冻结+实时 rotation 补丁的字节布局、几何诊断的位置解码/方向角/夹角/距离、anchor→target 朝向写入等。
 - ILSpy 完整项目反编译编译产物，无无效 IL。
 - 清单 JSON 与 DLL 版本/InternalName 一致性检查由打包脚本执行。
 
@@ -118,7 +119,9 @@
 
 **0.1.4.2 的验证状态：部分有效，但未消除残留。** 已实测：`0.30` 时 17 轮有 10 轮提前结束（约 0.40–0.45s）；`0.40` 时 9 轮有 3 轮提前结束（约 0.43–0.46s）；`0.50` 时 6 轮都在 0.50s 恢复，但恢复后仍中断。结论：调安全值只能降低概率，不能根除；残留与“服务器按冻结位置做面向/距离几何判定”一致。
 
-**0.1.4.3 的验证状态：** 仅增加几何诊断日志；离线构建 0 警告 0 错误、123 项测试通过。**已打包并推送到插件库，等待用户按诊断日志确认夹角是否在提前取消时增大。**
+**0.1.4.3 的验证状态：已实测确认问题。** 安全值 0.40 的 6 轮诊断：提前取消两轮最大夹角 82.4°/96.3°，走到安全值的轮次最大 53.8–66.3°；成功轮次位移更大、距离未变 → 确认是**面向夹角超限**，不是距离。
+
+**0.1.4.4 的验证状态：** 按“anchor→目标方向覆盖 rotation”修复；离线构建 0 警告 0 错误、144 项测试通过。**已打包并推送到插件库，等待用户游戏内验证**（重点看 `发送夹角` 是否≈0°、是否不再在约 0.45s 提前取消）。
 
 ## 安装与使用
 
@@ -154,12 +157,12 @@
 │  ├─ IChingGL.Fix.Core/           # 纯逻辑与 DTO（可单元测试，不依赖 Dalamud）
 │  └─ IChingGL.Fix/                # 最小 Dalamud 插件（技能距离、移动读条、设置窗口）
 ├─ tests/
-│  └─ IChingGL.Fix.Core.Tests/     # 无第三方测试框架的离线检查（123 项）
+│  └─ IChingGL.Fix.Core.Tests/     # 无第三方测试框架的离线检查（144 项）
 ├─ scripts/
 │  └─ package.ps1                  # 构建、校验并生成 dist/、zip、SHA256SUMS
 ├─ dist/
 │  ├─ I-Ching-GL-Fix/              # 可安装候选：dll、插件 JSON、deps.json、README、许可证
-│  └─ I-Ching-GL-Fix-0.1.4.3.zip
+│  └─ I-Ching-GL-Fix-0.1.4.4.zip
 ├─ decompiled/
 │  ├─ README.md
 │  └─ SamplePlugin/Hook/
@@ -186,6 +189,7 @@
    ├─ MOVING_CAST_ANCHOR_SOURCE_FIX.md # 0.1.4.2 修正：anchor 要取窗口前最后一个正常转发的包
    ├─ MOVING_CAST_GEOMETRY_RESIDUAL_ANALYSIS.md # 0.1.4.2 后约 0.45s 中断的日志与几何判断
    ├─ MOVING_CAST_GEOMETRY_DIAGNOSTICS.md # 0.1.4.3 几何诊断日志字段与读法
+   ├─ MOVING_CAST_ANCHOR_FACING_FIX_PLAN.md # 0.1.4.4 修复：用 anchor→目标方向作为发送 rotation
    └─ REVERSE_ENGINEERING_PLAN.md  # 最初的可行性计划
 ```
 
@@ -206,7 +210,7 @@ dotnet build src/IChingGL.Fix/IChingGL.Fix.csproj -c Release
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 ```
 
-本次构建的插件版本为 `0.1.4.3`；其 `dist` 产物及校验值见 `dist/I-Ching-GL-Fix/SHA256SUMS.txt`。GitHub 仓库不包含原插件二进制；`decompiled/` 只是分析摘录。要复现反编译研究，请使用自己的合法插件副本和 `tools/RuntimeRecovery`。
+本次构建的插件版本为 `0.1.4.4`；其 `dist` 产物及校验值见 `dist/I-Ching-GL-Fix/SHA256SUMS.txt`。GitHub 仓库不包含原插件二进制；`decompiled/` 只是分析摘录。要复现反编译研究，请使用自己的合法插件副本和 `tools/RuntimeRecovery`。
 
 ## 第三方参考与许可证
 
@@ -229,3 +233,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 2026-12-31（再次实测后）：0.1.4.1 启用“保留实时朝向”的 5 轮 `opcode=321` 仍都在开始拦截后 41–85ms（剩余约 0.63–0.67s）恢复；关闭开关的两轮正常到 0.30s。日志显示首次拦截一直发生在剩余约 0.68–0.72s 而非 1.00s，首个被拦截包已经是玩家开始移动后的状态。`0.1.4.2` 改为把窗口前最后一个正常转发的包作为 anchor（服务端已知状态）；测试 105 项通过，已构建、发布并更新插件库，等待游戏内验证。
 
 2026-12-31（0.1.4.2 实测）：`0.30` → 10/17 提前结束（约 0.40–0.45s）；`0.40` → 3/9 提前结束（约 0.43–0.46s）；`0.50` → 6 轮都到 0.50s 但恢复后仍中断。安全值只能降低概率，不能根除；残留支持“冻结位置 vs 服务器面向/距离几何”的判断。`0.1.4.3` 只增加几何诊断日志（不改发包逻辑），测试 123 项通过，已发布并更新插件库，等待诊断日志确认夹角。
+
+2026-12-31（0.1.4.3 诊断实测）：安全值 0.40 的 6 轮中，提前取消的两轮最大夹角 82.4°/96.3°，到安全值的轮次最大 53.8–66.3°；成功轮次位移反而更大、距离稳定 6.9–8.9m。确认是**面向夹角超限**而不是距离。`0.1.4.4` 改为窗口内用 anchor→目标方向覆盖发送 rotation（0x1D2 同时写 interpolateRotation），无目标回退 live；测试 144 项通过，已发布并更新插件库，等待游戏内验证。

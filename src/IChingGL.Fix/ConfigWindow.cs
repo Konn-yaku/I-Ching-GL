@@ -112,14 +112,14 @@ internal sealed class ConfigWindow : Window
         }
 
         bool movingCastPreserveFacing = config.MovingCastPreserveFacing;
-        if (ImGui.Checkbox("冻结位置时保留实时朝向（推荐）", ref movingCastPreserveFacing))
+        if (ImGui.Checkbox("冻结位置时保持面向目标（推荐）", ref movingCastPreserveFacing))
         {
             config.MovingCastPreserveFacing = movingCastPreserveFacing;
             store.Save(config);
         }
 
         ImGui.Indent();
-        ImGui.TextWrapped("窗口内发送的位置包会冻结位置，但保留客户端自动转向发出的实时朝向。关闭此项 = 旧行为（整包丢弃），仅用于对照。");
+        ImGui.TextWrapped("窗口内冻结位置，并按“冻结位置→目标”的方向发送 rotation（朝向），让服务器正面判定仍对着目标。关闭此项 = 旧行为（整包丢弃），仅用于对照。");
         ImGui.TextWrapped("剩余读条进入窗口后冻结位置；剩余时间到达安全值后恢复发包。");
         ImGui.TextDisabled("例如窗口 1.00s、安全值 0.40s：只冻结 1.00s 到 0.40s 的区间。");
         if (config.MovingCastResumeGuard >= config.MovingCastWindow)

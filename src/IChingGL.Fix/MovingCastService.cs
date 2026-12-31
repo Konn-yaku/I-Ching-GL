@@ -45,6 +45,9 @@ internal sealed class MovingCastService : IDisposable
     private float geometryMaxLiveTargetDistance;
     private float geometryMaxDisplacement;
     private float geometryLastAngleDegrees;
+    private float geometryMaxClientAngleDegrees;
+    private int geometryCompensatedCount;
+    private int geometryFallbackCount;
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
@@ -186,6 +189,8 @@ internal sealed class MovingCastService : IDisposable
                 {
                     byte[]? snapshot = null;
                     bool recorded = false;
+                    float sentRotationRadians = player.Rotation;
+                    bool facingCompensated = false;
                     try
                     {
                         snapshot = new byte[captureLength];
@@ -212,7 +217,15 @@ internal sealed class MovingCastService : IDisposable
                                 $"保留实时朝向={(config.MovingCastPreserveFacing ? "开" : "关")}。");
                         }
 
-                        UpdateGeometryDiagnostics(player, opcode, count == 1);
+                        var anchor = positionBuffer.FrozenAnchor;
+                        if (config.MovingCastPreserveFacing && anchor is not null &&
+                            TryGetAnchorFacing(player, opcode, anchor, out float anchorFacing))
+                        {
+                            sentRotationRadians = anchorFacing;
+                            facingCompensated = true;
+                        }
+
+                        UpdateGeometryDiagnostics(player, opcode, count == 1, sentRotationRadians, facingCompensated);
                     }
                     catch (Exception ex)
                     {
@@ -236,6 +249,17 @@ internal sealed class MovingCastService : IDisposable
                             {
                                 try
                                 {
+                                    if (facingCompensated &&
+                                        !MovingCastRotationPatch.TryWriteRotation(
+                                            patched,
+                                            opcode,
+                                            normalPositionOpcode,
+                                            combatPositionOpcode,
+                                            sentRotationRadians))
+                                    {
+                                        log.Error("[I-Ching-GL Fix] 写入 anchor 朝向失败；本包将使用 live rotation 发送。");
+                                    }
+
                                     bool sent;
                                     fixed (byte* patchedPointer = patched)
                                     {
@@ -329,6 +353,54 @@ internal sealed class MovingCastService : IDisposable
         }
     }
 
+    private bool TryGetAnchorFacing(
+        IPlayerCharacter player,
+        ushort opcode,
+        byte[] anchor,
+        out float rotationRadians)
+    {
+        rotationRadians = 0f;
+        try
+        {
+            if (!MovingCastGeometry.TryReadPosition(
+                    anchor, opcode, normalPositionOpcode, combatPositionOpcode, out var anchorPos))
+            {
+                return false;
+            }
+
+            uint targetId = (uint)player.TargetObjectId;
+            if (targetId == 0 || targetId == (uint)player.GameObjectId)
+            {
+                return false;
+            }
+
+            var target = Plugin.ObjectTable.SearchByEntityId(targetId);
+            if (target is null)
+            {
+                return false;
+            }
+
+            var targetPos = target.Position;
+            if (!MovingCastGeometry.TryComputeAnchorFacing(anchorPos, targetPos, out float bearing))
+            {
+                return false;
+            }
+
+            rotationRadians = bearing;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (!geometryDiagnosticFailureLogged)
+            {
+                geometryDiagnosticFailureLogged = true;
+                log.Warning(ex, "[I-Ching-GL Fix] 计算 anchor→目标朝向失败，本包回退 live rotation。");
+            }
+
+            return false;
+        }
+    }
+
     private void ResetGeometryDiagnostics()
     {
         geometryHasTarget = false;
@@ -337,15 +409,23 @@ internal sealed class MovingCastService : IDisposable
         geometryMaxLiveTargetDistance = 0f;
         geometryMaxDisplacement = 0f;
         geometryLastAngleDegrees = 0f;
+        geometryMaxClientAngleDegrees = 0f;
+        geometryCompensatedCount = 0;
+        geometryFallbackCount = 0;
     }
 
     /// <summary>
     /// Read-only diagnostics for the residual "cancelled around 0.45s" issue. We compare the
-    /// live rotation (sent in the patched packet) with the direction from the frozen anchor to
-    /// the current target. A growing angle means the server's position-based facing check is
-    /// looking at a different direction than the client.
+    /// rotation actually sent in the patched packet (anchor-facing when compensation succeeds)
+    /// with the direction from the frozen anchor to the current target. The client rotation is
+    /// logged too for comparison; it follows the movement direction while moving.
     /// </summary>
-    private void UpdateGeometryDiagnostics(IPlayerCharacter player, ushort opcode, bool firstPacket)
+    private void UpdateGeometryDiagnostics(
+        IPlayerCharacter player,
+        ushort opcode,
+        bool firstPacket,
+        float sentRotationRadians,
+        bool facingCompensated)
     {
         try
         {
@@ -374,19 +454,31 @@ internal sealed class MovingCastService : IDisposable
                 }
             }
 
-            float angle = 0f;
+            float sentAngle = 0f;
+            float clientAngle = 0f;
             if (hasTarget)
             {
                 float bearing = MovingCastGeometry.BearingRadians(anchorPos, targetPos);
-                angle = MovingCastGeometry.AngleDeltaDegrees(player.Rotation, bearing);
+                sentAngle = MovingCastGeometry.AngleDeltaDegrees(sentRotationRadians, bearing);
+                clientAngle = MovingCastGeometry.AngleDeltaDegrees(player.Rotation, bearing);
                 float anchorTarget = MovingCastGeometry.Distance(anchorPos, targetPos);
                 float liveTarget = MovingCastGeometry.Distance(livePos, targetPos);
 
                 geometryHasTarget = true;
-                geometryLastAngleDegrees = angle;
-                geometryMaxAngleDegrees = MathF.Max(geometryMaxAngleDegrees, angle);
+                geometryLastAngleDegrees = sentAngle;
+                geometryMaxAngleDegrees = MathF.Max(geometryMaxAngleDegrees, sentAngle);
+                geometryMaxClientAngleDegrees = MathF.Max(geometryMaxClientAngleDegrees, clientAngle);
                 geometryMaxAnchorTargetDistance = MathF.Max(geometryMaxAnchorTargetDistance, anchorTarget);
                 geometryMaxLiveTargetDistance = MathF.Max(geometryMaxLiveTargetDistance, liveTarget);
+            }
+
+            if (facingCompensated)
+            {
+                geometryCompensatedCount++;
+            }
+            else
+            {
+                geometryFallbackCount++;
             }
 
             if (!firstPacket)
@@ -406,16 +498,19 @@ internal sealed class MovingCastService : IDisposable
                     $"target=({targetPos.X:F2},{targetPos.Y:F2},{targetPos.Z:F2})，" +
                     $"anchor→target={MovingCastGeometry.Distance(anchorPos, targetPos):F2}m，" +
                     $"live→target={MovingCastGeometry.Distance(livePos, targetPos):F2}m，" +
-                    $"rotation={MovingCastGeometry.RadiansToDegrees(player.Rotation):F1}°，" +
+                    $"客户端rotation={MovingCastGeometry.RadiansToDegrees(player.Rotation):F1}°，" +
+                    $"发送rotation={MovingCastGeometry.RadiansToDegrees(sentRotationRadians):F1}°" +
+                    $"（{(facingCompensated ? "anchor→target" : "live 回退")}），" +
                     $"anchor→target方向={MovingCastGeometry.RadiansToDegrees(bearing):F1}°，" +
-                    $"夹角={angle:F1}°。");
+                    $"发送夹角={sentAngle:F1}°，客户端夹角={clientAngle:F1}°。");
             }
             else
             {
                 log.Information(
                     $"[I-Ching-GL Fix] 移动读条几何诊断 开始：opcode={opcode}，剩余读条={remaining:F3}s，target=无，" +
                     $"anchor=({anchorPos.X:F2},{anchorPos.Y:F2},{anchorPos.Z:F2})，" +
-                    $"live=({livePos.X:F2},{livePos.Y:F2},{livePos.Z:F2})，位移={displacement:F2}m，无法计算夹角。");
+                    $"live=({livePos.X:F2},{livePos.Y:F2},{livePos.Z:F2})，位移={displacement:F2}m，" +
+                    $"发送rotation={MovingCastGeometry.RadiansToDegrees(sentRotationRadians):F1}°（live 回退），无法计算夹角。");
             }
         }
         catch (Exception ex)
@@ -435,12 +530,14 @@ internal sealed class MovingCastService : IDisposable
             var player = Plugin.ObjectTable.LocalPlayer;
             string casting = player is null ? "player=null" : $"仍在读条={player.IsCasting}";
             string geometry = geometryHasTarget
-                ? $"最大夹角={geometryMaxAngleDegrees:F1}°，末次夹角={geometryLastAngleDegrees:F1}°，" +
+                ? $"最大发送夹角={geometryMaxAngleDegrees:F1}°，末次发送夹角={geometryLastAngleDegrees:F1}°，" +
+                  $"最大客户端夹角={geometryMaxClientAngleDegrees:F1}°，" +
                   $"最大anchor→target={geometryMaxAnchorTargetDistance:F2}m，" +
                   $"最大live→target={geometryMaxLiveTargetDistance:F2}m"
                 : "没有可用目标，夹角未计算";
             log.Information(
                 $"[I-Ching-GL Fix] 移动读条几何诊断 结束：reason={reason}，{casting}，本轮={packetCount} 包，" +
+                $"朝向补偿 {geometryCompensatedCount} 包 / 回退 live {geometryFallbackCount} 包，" +
                 $"最大位移={geometryMaxDisplacement:F2}m，{geometry}。");
         }
         catch (Exception ex)

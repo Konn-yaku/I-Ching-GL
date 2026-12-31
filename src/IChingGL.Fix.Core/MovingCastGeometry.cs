@@ -64,6 +64,29 @@ public static class MovingCastGeometry
     public static float BearingRadians(Vector3 from, Vector3 to) =>
         MathF.Atan2(to.X - from.X, to.Z - from.Z);
 
+    /// <summary>
+    /// Computes the rotation the server should see when it thinks the caster is at
+    /// <paramref name="anchorPos"/> and the target is at <paramref name="targetPos"/>.
+    /// Returns false for coincident points (e.g. a self target) or a non-finite result.
+    /// </summary>
+    public static bool TryComputeAnchorFacing(Vector3 anchorPos, Vector3 targetPos, out float rotationRadians)
+    {
+        rotationRadians = 0f;
+        if (HorizontalDistance(anchorPos, targetPos) < 0.01f)
+        {
+            return false;
+        }
+
+        float bearing = BearingRadians(anchorPos, targetPos);
+        if (!float.IsFinite(bearing))
+        {
+            return false;
+        }
+
+        rotationRadians = bearing;
+        return true;
+    }
+
     /// <summary>Absolute difference between two rotations, normalized to [0, 180] degrees.</summary>
     public static float AngleDeltaDegrees(float aRadians, float bRadians)
     {
