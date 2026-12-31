@@ -32,6 +32,9 @@ internal sealed class MovingCastService : IDisposable
     private uint pendingFourth;
     private bool pendingPriority;
     private int replayAttempts;
+    private int rotationForwardedCount;
+    private int rotationPatchFallbackCount;
+    private bool rotationPatchFailureLogged;
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.U1)]
@@ -166,30 +169,81 @@ internal sealed class MovingCastService : IDisposable
                     opcode, normalPositionOpcode, combatPositionOpcode);
                 if (captureLength > 0)
                 {
+                    byte[]? snapshot = null;
+                    bool recorded = false;
                     try
                     {
-                        var snapshot = new byte[captureLength];
+                        snapshot = new byte[captureLength];
                         Marshal.Copy(packet, snapshot, 0, captureLength);
                         pendingClient = client;
                         pendingThird = third;
                         pendingFourth = fourth;
                         pendingPriority = priority;
                         int count = positionBuffer.Record(snapshot);
+                        recorded = true;
 
                         if (count == 1)
                         {
+                            rotationForwardedCount = 0;
+                            rotationPatchFallbackCount = 0;
                             float remaining = player.TotalCastTime - player.CurrentCastTime;
                             log.Information(
                                 $"[I-Ching-GL Fix] 移动读条开始拦截位置包：opcode={opcode}，剩余读条={remaining:F3}s，" +
-                                $"窗口={config.MovingCastWindow:F2}s，安全值={config.MovingCastResumeGuard:F2}s。");
+                                $"窗口={config.MovingCastWindow:F2}s，安全值={config.MovingCastResumeGuard:F2}s，" +
+                                $"保留实时朝向={(config.MovingCastPreserveFacing ? "开" : "关")}。");
                         }
-
-                        return true;
                     }
                     catch (Exception ex)
                     {
                         // Never turn a diagnostic/buffering failure into a broken client send.
                         log.Error(ex, "[I-Ching-GL Fix] 保存待补发的位置包失败；本次位置包将按原路径发送。");
+                    }
+
+                    if (recorded && snapshot is not null)
+                    {
+                        if (config.MovingCastPreserveFacing)
+                        {
+                            var anchor = positionBuffer.FrozenAnchor;
+                            if (anchor is not null &&
+                                MovingCastRotationPatch.TryBuildPatched(
+                                    snapshot,
+                                    anchor,
+                                    opcode,
+                                    normalPositionOpcode,
+                                    combatPositionOpcode,
+                                    out byte[] patched))
+                            {
+                                try
+                                {
+                                    bool sent;
+                                    fixed (byte* patchedPointer = patched)
+                                    {
+                                        sent = hook.Original(client, (nint)patchedPointer, third, fourth, priority);
+                                    }
+
+                                    rotationForwardedCount++;
+                                    return sent;
+                                }
+                                catch (Exception ex)
+                                {
+                                    rotationPatchFallbackCount++;
+                                    log.Error(ex, "[I-Ching-GL Fix] 发送保留朝向的补丁位置包时发生异常；本次退回整包丢弃。");
+                                }
+                            }
+                            else
+                            {
+                                rotationPatchFallbackCount++;
+                                if (!rotationPatchFailureLogged)
+                                {
+                                    rotationPatchFailureLogged = true;
+                                    log.Warning(
+                                        $"[I-Ching-GL Fix] 未能生成保留朝向的补丁位置包（opcode={opcode}，" +
+                                        $"captureLength={captureLength}）；该包退回为整包丢弃。");
+                                }
+                            }
+                        }
+
+                        return true;
                     }
                 }
             }
@@ -257,12 +311,18 @@ internal sealed class MovingCastService : IDisposable
         {
             int count = positionBuffer.SuppressedCount;
             int bytes = pending.Length;
+            int forwarded = rotationForwardedCount;
+            int fallback = rotationPatchFallbackCount;
             positionBuffer.Clear();
             replayAttempts = 0;
+            rotationForwardedCount = 0;
+            rotationPatchFallbackCount = 0;
             log.Information(
                 $"[I-Ching-GL Fix] 移动读条恢复位置发送（{reason}），已补发最后位置包；" +
                 $"本轮共拦截 {count} 个位置包，补发 {bytes} 字节" +
-                $"（窗口 {config.MovingCastWindow:F2}s，安全值 {config.MovingCastResumeGuard:F2}s）。");
+                $"（窗口 {config.MovingCastWindow:F2}s，安全值 {config.MovingCastResumeGuard:F2}s），" +
+                $"保留实时朝向转发 {forwarded} 个" +
+                (fallback > 0 ? $"、回退整包丢弃 {fallback} 个" : string.Empty) + "。");
             return;
         }
 

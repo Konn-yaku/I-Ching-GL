@@ -18,8 +18,8 @@ internal sealed class ConfigWindow : Window
 
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(460f, 455f),
-            MaximumSize = new Vector2(720f, 650f),
+            MinimumSize = new Vector2(460f, 520f),
+            MaximumSize = new Vector2(720f, 700f),
         };
     }
 
@@ -111,16 +111,24 @@ internal sealed class ConfigWindow : Window
             store.Save(config);
         }
 
+        bool movingCastPreserveFacing = config.MovingCastPreserveFacing;
+        if (ImGui.Checkbox("冻结位置时保留实时朝向（推荐）", ref movingCastPreserveFacing))
+        {
+            config.MovingCastPreserveFacing = movingCastPreserveFacing;
+            store.Save(config);
+        }
+
         ImGui.Indent();
-        ImGui.TextWrapped("剩余读条进入窗口后暂停发送位置包；剩余时间到达安全值后恢复发包，不再拦截。");
-        ImGui.TextDisabled("例如窗口 1.00s、安全值 0.40s：只拦截 1.00s 到 0.40s 的区间。");
+        ImGui.TextWrapped("窗口内发送的位置包会冻结位置，但保留客户端自动转向发出的实时朝向。关闭此项 = 旧行为（整包丢弃），仅用于对照。");
+        ImGui.TextWrapped("剩余读条进入窗口后冻结位置；剩余时间到达安全值后恢复发包。");
+        ImGui.TextDisabled("例如窗口 1.00s、安全值 0.40s：只冻结 1.00s 到 0.40s 的区间。");
         if (config.MovingCastResumeGuard >= config.MovingCastWindow)
         {
-            ImGui.TextWrapped("当前安全值不小于窗口，实际拦截区间为空，移动读条不会拦截任何位置包。");
+            ImGui.TextWrapped("当前安全值不小于窗口，实际冻结区间为空，移动读条不会处理任何位置包。");
         }
         else
         {
-            ImGui.TextDisabled($"实际拦截区间：({config.MovingCastResumeGuard:F2}s, {config.MovingCastWindow:F2}s]。");
+            ImGui.TextDisabled($"实际冻结区间：({config.MovingCastResumeGuard:F2}s, {config.MovingCastWindow:F2}s]。");
         }
         ImGui.Unindent();
         ImGui.Separator();

@@ -8,12 +8,19 @@ namespace IChingGL.Fix.Core;
 public sealed class MovingCastPositionBuffer
 {
     private byte[]? latestPacket;
+    private byte[]? frozenAnchor;
 
     public bool HasPending => latestPacket is not null;
 
     public int SuppressedCount { get; private set; }
 
     public byte[]? LatestPacket => latestPacket;
+
+    /// <summary>
+    /// The first suppressed packet of the current round. Its position bytes stay frozen for the
+    /// whole round while every forwarded packet keeps the live rotation.
+    /// </summary>
+    public byte[]? FrozenAnchor => frozenAnchor;
 
     /// <summary>Store a fresh copy of the newest suppressed packet and return this round's count.</summary>
     public int Record(byte[] packet)
@@ -25,6 +32,7 @@ public sealed class MovingCastPositionBuffer
         }
 
         latestPacket = packet;
+        frozenAnchor ??= packet;
         return ++SuppressedCount;
     }
 
@@ -32,6 +40,7 @@ public sealed class MovingCastPositionBuffer
     public void Clear()
     {
         latestPacket = null;
+        frozenAnchor = null;
         SuppressedCount = 0;
     }
 }

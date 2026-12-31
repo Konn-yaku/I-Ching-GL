@@ -5,7 +5,7 @@ namespace IChingGL.Fix.Core;
 /// </summary>
 public class UserSettingsData
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
     public const float DefaultResumeGuard = 0.4f;
 
     public int Version { get; set; } = CurrentVersion;
@@ -14,6 +14,7 @@ public class UserSettingsData
     public bool MovingCastEnabled { get; set; }
     public float MovingCastWindow { get; set; } = 0.8f;
     public float MovingCastResumeGuard { get; set; } = DefaultResumeGuard;
+    public bool MovingCastPreserveFacing { get; set; } = true;
 
     public void Normalize()
     {
@@ -22,13 +23,20 @@ public class UserSettingsData
             Version = 1;
         }
 
-        // Version 1 did not have the tail-resume guard. Migrate it once to the 0.4s default.
         if (Version < 2)
         {
+            // Version 1 did not have the tail-resume guard.
             MovingCastResumeGuard = DefaultResumeGuard;
-            Version = 2;
         }
-        else if (Version > CurrentVersion)
+
+        if (Version < 3)
+        {
+            // Version 2 did not have the rotation-preserving forwarding; it was whole-packet
+            // drop only. Default to preserving the live facing for upgraded configs.
+            MovingCastPreserveFacing = true;
+        }
+
+        if (Version != CurrentVersion)
         {
             Version = CurrentVersion;
         }

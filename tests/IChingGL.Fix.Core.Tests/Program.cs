@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using IChingGL.Fix.Core;
 
@@ -49,7 +50,9 @@ Check(!replay.HasPending && replay.SuppressedCount == 0, "replay buffer starts e
 byte[] earlierPosition = [0xD2, 0x01, 0x00, 0x01];
 byte[] finalPosition = [0xD2, 0x01, 0x00, 0x02];
 Check(replay.Record(earlierPosition) == 1, "first suppressed packet starts round count");
+Check(ReferenceEquals(replay.FrozenAnchor, earlierPosition), "first suppressed packet becomes the frozen anchor");
 Check(replay.Record(finalPosition) == 2, "second suppressed packet increments round count");
+Check(ReferenceEquals(replay.FrozenAnchor, earlierPosition), "later packets do not replace the frozen anchor");
 Check(ReferenceEquals(replay.LatestPacket, finalPosition), "latest suppressed position is retained");
 Check(replay.HasPending && replay.SuppressedCount == 2, "pending final position survives until restore");
 Check(ReferenceEquals(replay.LatestPacket, finalPosition), "no extra position packet is required after stopping");
@@ -57,7 +60,9 @@ Check(replay.Record([0xD2, 0x01, 0x00, 0x03]) == 3, "continuing to move replaces
 Check(replay.LatestPacket![3] == 3, "newer position wins over the earlier pending position");
 replay.Clear();
 Check(!replay.HasPending && replay.SuppressedCount == 0, "successful replay clears pending state");
+Check(replay.FrozenAnchor is null, "successful replay clears the frozen anchor");
 Check(replay.Record(earlierPosition) == 1, "next cast starts a fresh count");
+Check(ReferenceEquals(replay.FrozenAnchor, earlierPosition), "next cast starts a fresh frozen anchor");
 
 // The two movement packets have different capture sizes in the original plugin's naming:
 // normal/Instance (0x1D2) needs 72 bytes; combat/Handler (0x141) needs 64 bytes.
@@ -84,6 +89,7 @@ Check(!settings.ActionRangeEnabled && !settings.MovingCastEnabled, "features def
 Check(Math.Abs(settings.ActionRangeBonus - 2f) < 0.0001f, "default bonus is 2");
 Check(Math.Abs(settings.MovingCastWindow - 0.8f) < 0.0001f, "default moving-cast window is 0.8");
 Check(Math.Abs(settings.MovingCastResumeGuard - 0.4f) < 0.0001f, "default tail-resume guard is 0.4");
+Check(settings.MovingCastPreserveFacing, "default moving-cast preserves the live facing");
 
 settings.Version = 0;
 settings.ActionRangeBonus = float.NaN;
@@ -109,6 +115,17 @@ var legacy = new PluginDto { Version = 1, MovingCastResumeGuard = 0f };
 legacy.Normalize();
 Check(legacy.Version == UserSettingsData.CurrentVersion, "version 1 migrates to current DTO version");
 Check(Math.Abs(legacy.MovingCastResumeGuard - 0.4f) < 0.0001f, "version 1 migration adds default 0.4 guard");
+Check(legacy.MovingCastPreserveFacing, "version 1 migration enables preserve-facing default");
+
+var v2 = new PluginDto { Version = 2, MovingCastResumeGuard = 0.25f, MovingCastPreserveFacing = false };
+v2.Normalize();
+Check(v2.Version == UserSettingsData.CurrentVersion, "version 2 migrates to current DTO version");
+Check(v2.MovingCastPreserveFacing, "version 2 migration enables preserve-facing default");
+Check(Math.Abs(v2.MovingCastResumeGuard - 0.25f) < 0.0001f, "version 2 migration keeps its existing guard");
+
+var v3Disabled = new PluginDto { Version = 3, MovingCastPreserveFacing = false };
+v3Disabled.Normalize();
+Check(!v3Disabled.MovingCastPreserveFacing, "explicit v3 disabled preserve-facing survives normalize");
 
 string json = JsonSerializer.Serialize(settings);
 PluginDto? roundTrip = JsonSerializer.Deserialize<PluginDto>(json);
@@ -117,11 +134,114 @@ Check(roundTrip!.ActionRangeEnabled && roundTrip.MovingCastEnabled, "JSON round-
 Check(roundTrip.ActionRangeBonus == settings.ActionRangeBonus, "JSON round-trip bonus");
 Check(roundTrip.MovingCastWindow == settings.MovingCastWindow, "JSON round-trip window");
 Check(roundTrip.MovingCastResumeGuard == settings.MovingCastResumeGuard, "JSON round-trip tail-resume guard");
+Check(roundTrip.MovingCastPreserveFacing == settings.MovingCastPreserveFacing, "JSON round-trip preserve-facing flag");
 Check(roundTrip.Version == UserSettingsData.CurrentVersion, "JSON round-trip version");
-Check(json.Contains("ActionRangeEnabled") && json.Contains("MovingCastWindow") && json.Contains("MovingCastResumeGuard"), "DTO serializes intended fields");
+Check(json.Contains("ActionRangeEnabled") && json.Contains("MovingCastWindow") && json.Contains("MovingCastResumeGuard") && json.Contains("MovingCastPreserveFacing"), "DTO serializes intended fields");
 Check(!json.Contains("Hook") && !json.Contains("Address") && !json.Contains("Signature"), "DTO excludes runtime hook data");
 
+// 0.1.4.0: a suppressed packet is forwarded with the frozen position but the live rotation.
+const ushort instanceOpcode = 466;
+const ushort handlerOpcode = 321;
+
+var anchorInstance = MakeInstancePacket(0.10f, 0.11f, 10f, 20f, 30f, 11f, 21f, 31f);
+var liveInstance = MakeInstancePacket(1.50f, 1.60f, 40f, 50f, 60f, 41f, 51f, 61f);
+var liveInstanceBefore = (byte[])liveInstance.Clone();
+int instancePosOffset = MovingCastRotationPatch.UpdatePositionInstancePositionOffset;
+int instancePosLength = MovingCastRotationPatch.UpdatePositionInstancePositionLength;
+
+Check(MovingCastRotationPatch.TryBuildPatched(liveInstance, anchorInstance, instanceOpcode, instanceOpcode, handlerOpcode, out var patchedInstance),
+    "instance patch builds");
+Check(patchedInstance.Length == MovingCastPolicy.UpdatePositionInstanceCaptureBytes, "instance patch keeps the 72-byte capture length");
+Check(patchedInstance.AsSpan(instancePosOffset, instancePosLength)
+        .SequenceEqual(anchorInstance.AsSpan(instancePosOffset, instancePosLength)),
+    "instance patch copies the frozen position and interpolated position");
+Check(patchedInstance.AsSpan(MovingCastRotationPatch.RotationOffset, 4)
+        .SequenceEqual(liveInstance.AsSpan(MovingCastRotationPatch.RotationOffset, 4)),
+    "instance patch keeps the live rotation");
+Check(patchedInstance.AsSpan(MovingCastRotationPatch.RotationOffset + 4, 4)
+        .SequenceEqual(liveInstance.AsSpan(MovingCastRotationPatch.RotationOffset + 4, 4)),
+    "instance patch keeps the live interpolated rotation");
+Check(patchedInstance.AsSpan(0, instancePosOffset).SequenceEqual(liveInstance.AsSpan(0, instancePosOffset)),
+    "instance patch leaves bytes before the position untouched");
+Check(patchedInstance.AsSpan(68, 4).SequenceEqual(liveInstance.AsSpan(68, 4)),
+    "instance patch leaves the trailing u32 untouched");
+Check(liveInstance.AsSpan().SequenceEqual(liveInstanceBefore), "instance patch does not mutate the live source packet");
+
+var anchorHandler = MakeHandlerPacket(0.20f, 10f, 20f, 30f);
+var liveHandler = MakeHandlerPacket(2.20f, 40f, 50f, 60f);
+var liveHandlerBefore = (byte[])liveHandler.Clone();
+int handlerPosOffset = MovingCastRotationPatch.UpdatePositionHandlerPositionOffset;
+int handlerPosLength = MovingCastRotationPatch.UpdatePositionHandlerPositionLength;
+
+Check(MovingCastRotationPatch.TryBuildPatched(liveHandler, anchorHandler, handlerOpcode, instanceOpcode, handlerOpcode, out var patchedHandler),
+    "handler patch builds");
+Check(patchedHandler.Length == MovingCastPolicy.UpdatePositionHandlerCaptureBytes, "handler patch keeps the 64-byte capture length");
+Check(patchedHandler.AsSpan(handlerPosOffset, handlerPosLength)
+        .SequenceEqual(anchorHandler.AsSpan(handlerPosOffset, handlerPosLength)),
+    "handler patch copies the frozen position");
+Check(patchedHandler.AsSpan(MovingCastRotationPatch.RotationOffset, 4)
+        .SequenceEqual(liveHandler.AsSpan(MovingCastRotationPatch.RotationOffset, 4)),
+    "handler patch keeps the live rotation");
+Check(patchedHandler.AsSpan(0, handlerPosOffset).SequenceEqual(liveHandler.AsSpan(0, handlerPosOffset)),
+    "handler patch leaves bytes before the position untouched");
+Check(patchedHandler.AsSpan(handlerPosOffset + handlerPosLength).SequenceEqual(liveHandler.AsSpan(handlerPosOffset + handlerPosLength)),
+    "handler patch leaves bytes after the position untouched");
+Check(liveHandler.AsSpan().SequenceEqual(liveHandlerBefore), "handler patch does not mutate the live source packet");
+
+Check(!MovingCastRotationPatch.TryBuildPatched(liveInstance, anchorInstance, 999, instanceOpcode, handlerOpcode, out var unknownPatch),
+    "unknown opcode is not patched");
+Check(unknownPatch.Length == 0, "failed patch returns an empty array");
+Check(!MovingCastRotationPatch.TryBuildPatched(liveInstance.AsSpan(0, 71).ToArray(), anchorInstance, instanceOpcode, instanceOpcode, handlerOpcode, out _),
+    "short live instance packet is not patched");
+Check(!MovingCastRotationPatch.TryBuildPatched(liveHandler, anchorHandler.AsSpan(0, 51).ToArray(), handlerOpcode, instanceOpcode, handlerOpcode, out _),
+    "short anchor handler packet is not patched");
+BinaryPrimitives.WriteSingleLittleEndian(liveInstance.AsSpan(MovingCastRotationPatch.RotationOffset), float.NaN);
+Check(!MovingCastRotationPatch.TryBuildPatched(liveInstance, anchorInstance, instanceOpcode, instanceOpcode, handlerOpcode, out _),
+    "non-finite live rotation falls back");
+var nonFiniteAnchor = MakeInstancePacket(0.10f, 0.11f, 10f, 20f, 30f, 11f, 21f, 31f);
+BinaryPrimitives.WriteSingleLittleEndian(nonFiniteAnchor.AsSpan(instancePosOffset), float.PositiveInfinity);
+var freshLiveInstance = MakeInstancePacket(1.50f, 1.60f, 40f, 50f, 60f, 41f, 51f, 61f);
+Check(!MovingCastRotationPatch.TryBuildPatched(freshLiveInstance, nonFiniteAnchor, instanceOpcode, instanceOpcode, handlerOpcode, out _),
+    "non-finite frozen position falls back");
+
 Console.WriteLine($"All {checks} checks passed.");
+
+static void FillPattern(byte[] data)
+{
+    for (int i = 0; i < data.Length; i++)
+    {
+        data[i] = (byte)(0x40 + ((i * 7 + 13) % 61));
+    }
+}
+
+static byte[] MakeInstancePacket(float rotation, float interpolateRotation,
+    float x, float y, float z, float ix, float iy, float iz)
+{
+    var data = new byte[MovingCastPolicy.UpdatePositionInstanceCaptureBytes];
+    FillPattern(data);
+    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(0), 466);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.RotationOffset), rotation);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.RotationOffset + 4), interpolateRotation);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.UpdatePositionInstancePositionOffset), x);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.UpdatePositionInstancePositionOffset + 4), y);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.UpdatePositionInstancePositionOffset + 8), z);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.UpdatePositionInstancePositionOffset + 12), ix);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.UpdatePositionInstancePositionOffset + 16), iy);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.UpdatePositionInstancePositionOffset + 20), iz);
+    return data;
+}
+
+static byte[] MakeHandlerPacket(float rotation, float x, float y, float z)
+{
+    var data = new byte[MovingCastPolicy.UpdatePositionHandlerCaptureBytes];
+    FillPattern(data);
+    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(0), 321);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.RotationOffset), rotation);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.UpdatePositionHandlerPositionOffset), x);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.UpdatePositionHandlerPositionOffset + 4), y);
+    BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(MovingCastRotationPatch.UpdatePositionHandlerPositionOffset + 8), z);
+    return data;
+}
 
 public sealed class PluginDto : UserSettingsData
 {

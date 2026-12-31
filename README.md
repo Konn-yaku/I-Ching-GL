@@ -8,7 +8,7 @@
 > - 它**不是**原 I-Ching-GL 的完整重实现，也不是原作者的官方修复版。原插件的其余功能（其他战斗/移动辅助、钓鱼动画、雷达透视、包体管理等）都没有包含在新插件里，也不会因为安装新插件而恢复。
 > - 只保留这两个模块是因为需求从一开始就限定为这两项，而且原插件的完整源码不可得、原 DLL 受 Agile.NET / CliSecure 保护；把全部平坦化反编译结果重新做成可编译工程成本高且不稳妥。
 > - 新插件是依据逆向分析、恢复后的方法语义和公开 MIT 移植代码重新编写的干净实现；它不链接、不加载、也不包含原插件受保护的二进制代码。
-> - 当前版本为 `0.1.3.2`，在 `0.1.3.1` 基础上修复“移动后提前停下，服务器仍停在原地”的位置不同步：移动读条拦截期间保存最新位置包，在离开拦截窗口时补发。`0.1.3.1` 修复开发插件警告“未注册主界面回调”：同时注册 `UiBuilder.OpenMainUi`。用户已验证 `0.1.0.0` 的技能距离与持久化、`0.1.1.0` 的移动读条基本功能和数值直接输入；`0.1.2.0` 的连发炽炎中断问题在 `0.1.3.0` 由“可调安全恢复值 + 提前恢复发包”方案解决。用户已确认 `0.1.3.0` 在默认安全值 `0.4` 下可以正常使用；其他参数组合和极端网络情况未逐一验证。游戏内验证由使用者本人进行。
+> - 当前版本为 `0.1.4.0`，在 `0.1.3.2` 基础上修复“读条时 Boss 移出正面视野、角色自动转向后，启用移动读条反而中断读条”：窗口内不再整包丢弃位置包，而是**冻结位置、保留实时的 rotation（朝向）**再转发；可由新增设置 `MovingCastPreserveFacing`（默认开启）关闭回旧行为。`0.1.3.2` 修复“移动后提前停下，服务器仍停在原地”的位置不同步：移动读条拦截期间保存最新位置包，在离开拦截窗口时补发。`0.1.3.1` 修复开发插件警告“未注册主界面回调”：同时注册 `UiBuilder.OpenMainUi`。用户已验证 `0.1.0.0` 的技能距离与持久化、`0.1.1.0` 的移动读条基本功能和数值直接输入；`0.1.2.0` 的连发炽炎中断问题在 `0.1.3.0` 由“可调安全恢复值 + 提前恢复发包”方案解决。用户已确认 `0.1.3.0` 在默认安全值 `0.4` 下可以正常使用；其他参数组合和极端网络情况未逐一验证。游戏内验证由使用者本人进行。
 > - 仓库和分析工作没有修改、也不会修改已经安装的 I-Ching-GL 插件目录。
 
 ## 现在可以直接拿到什么
@@ -18,13 +18,14 @@
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.dll](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.dll)
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.json](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.json)
 - [dist/I-Ching-GL-Fix/I-Ching-GL-Fix.deps.json](dist/I-Ching-GL-Fix/I-Ching-GL-Fix.deps.json)
-- [dist/I-Ching-GL-Fix-0.1.3.2.zip](dist/I-Ching-GL-Fix-0.1.3.2.zip)（整包）
+- [dist/I-Ching-GL-Fix-0.1.4.0.zip](dist/I-Ching-GL-Fix-0.1.4.0.zip)（整包）
+- [dist/I-Ching-GL-Fix-0.1.3.2.zip](dist/I-Ching-GL-Fix-0.1.3.2.zip)（回退用旧包，非当前版本）
 
 插件身份：
 
 - 显示名称：`I-Ching-GL Fix`
 - `InternalName`：`I-Ching-GL-Fix`
-- 版本：`0.1.3.2`（`0.1.0.0`、`0.1.1.0`、`0.1.2.0`、`0.1.3.0`、`0.1.3.1` 是历史构建，不再作为当前包）
+- 版本：`0.1.4.0`（`0.1.0.0`、`0.1.1.0`、`0.1.2.0`、`0.1.3.0`、`0.1.3.1`、`0.1.3.2` 是历史构建，不再作为当前包）
 - 目标 API Level：15（.NET 10 / x64）
 
 **安装前必须由你本人确认：**先在 Dalamud 中禁用原 I-Ching-GL，再把本包复制到单独的本地插件目录；两个插件不能同时启用，否则会重复安装同一个原生 Hook。不要用本包覆盖已安装的原版 DLL。详细步骤见下文及包内 `README.txt`。
@@ -59,9 +60,10 @@
   - `0.1.3.0` 采用“提前恢复发包”的方案：新增可调安全值 `MovingCastResumeGuard`（默认 `0.4s`）；只拦截 `安全值 < 剩余读条 <= 窗口` 的位置包，剩余时间到达安全值后恢复游戏原生发包。现已移除 `UseAction` Hook 和动作暂存/重放逻辑，让游戏原生动作队列处理下一发技能。详见[可调尾段安全恢复值](docs/MOVING_CAST_TAIL_GUARD.md)。
   - `0.1.3.1` 修复开发警告：在保留 `UiBuilder.OpenConfigUi` 的同时注册 `UiBuilder.OpenMainUi` 指向同一个设置窗口，并在 `Dispose` 中反注册。详见[开发警告修复记录](docs/OPENMAINUI_WARNING_FIX.md)。
   - `0.1.3.2` 修复“剩余 2→1 秒移动，1 秒时停下，读条结束后服务器仍认为玩家在移动前原地”：拦截时保存最新位置包和原始发送上下文，在到达安全值、离开拦截窗口或关闭功能时由原始发送路径补发一次。玩家停下后即使客户端不再产生位置包，服务器也能收到最终位置。没有恢复动作暂存/重放。详见[停止移动后的位置补发](docs/MOVING_CAST_POSITION_REPLAY_FIX.md)。
+  - `0.1.4.0` 修复“读条中 Boss 移出角色正面后，自动转向本来能保住读条，启用移动读条却中断”：`UpdatePositionInstance` / `UpdatePositionHandler` 也携带 rotation，之前整包丢弃让服务器停在旧朝向。现在窗口内第一包作为冻结位置，后续每包复制实时 rotation 后只把 position / interpolatePos 换回冻结位置再发送；离开窗口仍补发最新真实位置。新增 `MovingCastPreserveFacing`（默认开启，关闭即旧版整包丢弃，仅用于对照/回退）。详见[实时朝向保留更新方案](docs/MOVING_CAST_ROTATION_PRESERVE_PLAN.md)。
 - **独立版本化设置**
   - 新增 `UserSettingsData` / `PluginConfiguration` DTO，实现 `IPluginConfiguration`。
-  - 只保存 `Version`、`ActionRangeEnabled`、`ActionRangeBonus`、`MovingCastEnabled`、`MovingCastWindow`、`MovingCastResumeGuard`。
+  - 只保存 `Version`、`ActionRangeEnabled`、`ActionRangeBonus`、`MovingCastEnabled`、`MovingCastWindow`、`MovingCastResumeGuard`、`MovingCastPreserveFacing`。
   - 修改设置时立即调用 `SavePluginConfig` 保存；新 `InternalName` 使用独立配置文件，避免旧 `ConfigurationToSave` 的 `$type` 冲突。
   - 默认两个功能均为关闭，首次启用后重启仍保持启用和数值。
   - 设置窗口中的两个数值都同时提供拖动条和 `InputFloat` 直接输入，输入提交或失去焦点时保存。
@@ -77,7 +79,7 @@
 已完成（离线）：
 
 - `dotnet build -c Release` 0 警告 0 错误。
-- 纯逻辑测试全部通过（65 项）：技能距离公式（含 `+2` 不再变 `+3`）、配置序列化与校验、可调安全值的 `(安全值, 窗口]` 边界、v1→v2 迁移、位置包缓存与补发状态等。
+- 纯逻辑测试全部通过（97 项）：技能距离公式（含 `+2` 不再变 `+3`）、配置序列化与校验、可调安全值的 `(安全值, 窗口]` 边界、v1→v2→v3 迁移、位置包缓存与补发状态、冻结位置+实时朝向补丁的字节布局等。
 - ILSpy 完整项目反编译编译产物，无无效 IL。
 - 清单 JSON 与 DLL 版本/InternalName 一致性检查由打包脚本执行。
 
@@ -107,6 +109,8 @@
 
 **0.1.3.2 的验证状态：** 修复用户报告的“移动后提前停下，服务器位置不更新”问题；离线构建与 65 项测试通过。游戏内停止位置、范围伤害判定和补发时序仍需用户测试确认。
 
+**0.1.4.0 的验证状态：** 按[朝向/rotation 发包分析](docs/MOVING_CAST_FACING_ROTATION_ANALYSIS.md)与[实时朝向保留更新方案](docs/MOVING_CAST_ROTATION_PRESERVE_PLAN.md)实现；离线构建 0 警告 0 错误、97 项测试通过。**尚未游戏内验证**：Boss 绕后读条、连发、停止后位置同步等需用户实际测试确认。
+
 ## 安装与使用
 
 本插件已收录到 [Konn-yaku/DalamudPlugins](https://github.com/Konn-yaku/DalamudPlugins) 自定义插件仓库：在 `/xlsettings` 的「实验性」→「自定义插件仓库」添加 `https://raw.githubusercontent.com/Konn-yaku/DalamudPlugins/main/pluginmaster.json`，保存后在 `/xlplugins` 搜索 **I-Ching-GL Fix** 即可安装。也可以直接使用上面的 GitHub Release 压缩包。无论哪种安装方式，都必须先禁用原 I-Ching-GL。
@@ -115,7 +119,7 @@
 
 - 在游戏聊天框输入 `/iching-fix` 打开设置窗口；
 - 勾选“启用技能距离”，设置额外距离（例如 `2`）；可以拖动滑条，也可以在“直接输入技能距离”框中输入数值后按 Enter 或点击别处提交；
-- 勾选“启用移动读条”，设置读条窗口（默认 `0.8` 秒）和“读条结束前恢复发包的安全值”（默认 `0.40` 秒）；两个数值都支持拖动条和直接输入；界面会显示实际拦截区间 `(安全值, 窗口]`，安全值不小于窗口时会提示不会拦截任何位置包；
+- 勾选“启用移动读条”，设置读条窗口（默认 `0.8` 秒）和“读条结束前恢复发包的安全值”（默认 `0.40` 秒）；两个数值都支持拖动条和直接输入；“冻结位置时保留实时朝向（推荐）”默认勾选；界面会显示实际冻结区间 `(安全值, 窗口]`，安全值不小于窗口时会提示不会冻结任何位置包；
 - 修改完成后配置会自动保存到新的 Dalamud 配置文件：`%APPDATA%\XIVLauncherCN\pluginConfigs\I-Ching-GL-Fix.json`。
 - 重启游戏后再次打开设置窗口，确认勾选状态和数值已恢复。
 
@@ -123,11 +127,12 @@
 
 1. 禁用原版后仅启用本插件，确认插件列表和 xllog 加载成功。
 2. 技能距离设置 `+2`，验证目标技能的实际距离确实是 `+2`；设置 `+4`，验证封顶 `+3`。
-3. 移动读条保持窗口 `1.00` 秒、安全值 `0.40` 秒：在剩余约 `0.8` 秒开始移动，日志应出现“开始拦截”；到约 `0.4` 秒应出现“已到安全恢复点，恢复位置包发送”，之后不应再有拦截/动作暂存日志。
-4. 在剩余约 `0.35` 秒才开始移动时，本轮不应出现拦截日志（因为已进入安全尾段），这是预期行为。
-5. 再测试连续两到三发炽炎跨边界移动，观察下一发是否仍被中断。
-6. 修改设置后退出并重启，确认设置不回到关闭状态，且新的 `MovingCastResumeGuard` 字段保存成功。
-7. 如果出现 Hook 安装失败、回拉、断线或技能卡住，请附上 xllog、设置文件与本插件版本反馈；不要同时启用原版。
+3. 移动读条保持 `保留实时朝向` 开、窗口 `1.00` 秒、安全值 `0.30` 秒：读条中让 Boss 移动到角色正面视野之外，角色自动转向；期望读条不中断。日志应出现“开始拦截…保留实时朝向=开”，恢复时出现“保留实时朝向转发 N 个”。
+4. 对照验证：关掉“冻结位置时保留实时朝向”应回到 0.1.3.2 的整包丢弃行为；或把安全值设为等于窗口（不冻结任何包）确认不中断。之后记得改回。
+5. 复测 0.1.3.2 的位置同步：剩余约 2→1 秒移动、1 秒时停下；读条结束后服务器位置应是新位置，不再吃旧位置 AOE。
+6. 连续两到三发读条技能跨边界移动，确认下一发不再被中断（0.1.3.0 行为）。
+7. 修改设置后退出并重启，确认设置不回到关闭状态，且 `MovingCastResumeGuard` / `MovingCastPreserveFacing` 字段保存成功（设置版本 v3）。
+8. 如果出现 Hook 安装失败、回拉、断线或技能卡住，请附上 xllog、设置文件与本插件版本反馈；不要同时启用原版。
 
 ## 仓库结构
 
@@ -140,12 +145,12 @@
 │  ├─ IChingGL.Fix.Core/           # 纯逻辑与 DTO（可单元测试，不依赖 Dalamud）
 │  └─ IChingGL.Fix/                # 最小 Dalamud 插件（技能距离、移动读条、设置窗口）
 ├─ tests/
-│  └─ IChingGL.Fix.Core.Tests/     # 无第三方测试框架的离线检查（65 项）
+│  └─ IChingGL.Fix.Core.Tests/     # 无第三方测试框架的离线检查（97 项）
 ├─ scripts/
 │  └─ package.ps1                  # 构建、校验并生成 dist/、zip、SHA256SUMS
 ├─ dist/
 │  ├─ I-Ching-GL-Fix/              # 可安装候选：dll、插件 JSON、deps.json、README、许可证
-│  └─ I-Ching-GL-Fix-0.1.3.2.zip
+│  └─ I-Ching-GL-Fix-0.1.4.0.zip
 ├─ decompiled/
 │  ├─ README.md
 │  └─ SamplePlugin/Hook/
@@ -166,6 +171,8 @@
    ├─ MOVING_CAST_TAIL_GUARD.md     # 0.1.3.0 可调安全恢复值、移除动作排队
    ├─ OPENMAINUI_WARNING_FIX.md      # 0.1.3.1 开发插件主界面回调警告修复
    ├─ MOVING_CAST_POSITION_REPLAY_FIX.md # 0.1.3.2 停止移动后的最后位置包补发
+   ├─ MOVING_CAST_FACING_ROTATION_ANALYSIS.md # 读条时 Boss 移动导致中断的朝向/rotation 发包分析
+   ├─ MOVING_CAST_ROTATION_PRESERVE_PLAN.md # 0.1.4.0 更新方案：冻结位置时保留实时朝向（已实施）
    └─ REVERSE_ENGINEERING_PLAN.md  # 最初的可行性计划
 ```
 
@@ -186,7 +193,7 @@ dotnet build src/IChingGL.Fix/IChingGL.Fix.csproj -c Release
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 ```
 
-本次构建的插件版本为 `0.1.3.2`；其 `dist` 产物及校验值见 `dist/I-Ching-GL-Fix/SHA256SUMS.txt`。GitHub 仓库不包含原插件二进制；`decompiled/` 只是分析摘录。要复现反编译研究，请使用自己的合法插件副本和 `tools/RuntimeRecovery`。
+本次构建的插件版本为 `0.1.4.0`；其 `dist` 产物及校验值见 `dist/I-Ching-GL-Fix/SHA256SUMS.txt`。GitHub 仓库不包含原插件二进制；`decompiled/` 只是分析摘录。要复现反编译研究，请使用自己的合法插件副本和 `tools/RuntimeRecovery`。
 
 ## 第三方参考与许可证
 
@@ -199,3 +206,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 2026-12-25：`0.1.0.0` 经用户首次游戏内测试确认技能距离和持久化正常，但移动读条因错误匹配 normal opcode 而关闭；`0.1.1.0` 修复签名和直接输入后，用户确认移动读条与设置界面正常，但连发炽炎下一发仍会被中断；`0.1.2.0` 的动作暂存提前方案经用户测试仍未消除中断。`0.1.3.0` 采纳用户提出的提前恢复发包方案：安全值 `MovingCastResumeGuard` 可调（默认 `0.4s`），只拦截 `(安全值, 窗口]`，并移除 `UseAction` 暂存/重放与 500ms 超时状态机；**用户已确认 `0.1.3.0` 在默认安全值 0.4 下可以正常使用。** `0.1.3.1` 修复开发插件警告“未注册主界面回调”，注册并反注册 `UiBuilder.OpenMainUi`，不改变游戏内行为。
 
 2026-12-26：用户确认退出游戏并完成临时抓包插件 PacketTrace 的清理。随后报告 `0.1.3.1` 的位置不同步：读条剩余约 2→1 秒移动、1 秒时停下，读条结束后服务器仍是移动前的原地并吃到旧位置 AOE。`0.1.3.2` 在拦截时保存最新位置包，在到达安全恢复值/离开窗口时补发，解决停止移动后没有新位置包可放行的问题。**`0.1.3.2` 已发布，等待用户游戏内验证。**
+
+2026-12-31：用户报告读条时 Boss 移动、角色自动转向后，启用移动读条的情况下读条仍会中断。分析认为被拦截的 `UpdatePositionInstance` / `UpdatePositionHandler` 包同时携带 rotation（朝向），整包丢弃会让服务器停在旧朝向，可能在正面视野判定时取消读条；0.1.3.2 的窗口末尾一次性补发不能替代窗口内的连续朝向更新。详见 [读条时 Boss 移动导致中断的朝向/rotation 发包分析](docs/MOVING_CAST_FACING_ROTATION_ANALYSIS.md)。
+
+2026-12-31（同日）：按 [0.1.4.0 更新方案](docs/MOVING_CAST_ROTATION_PRESERVE_PLAN.md) 实施“冻结位置 + 保留实时朝向”：窗口内用 anchor 首包冻结位置，每包复制实时 rotation 后转发，退出窗口仍补发最新真实位置；新增 `MovingCastPreserveFacing`（默认开，DTO v3）。离线构建 0 警告 0 错误、97 项测试通过。**0.1.4.0 已打包，尚未游戏内验证。**
